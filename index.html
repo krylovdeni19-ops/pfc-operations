@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#172641">
+  <title>ПФЦ · Оперативный учёт</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23172641'/%3E%3Cpath fill='none' stroke='%23ffd485' stroke-width='5' d='M13 21l19-9 19 9-19 9zm0 0v22l19 9 19-9V21M32 30v22'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a class="skip" href="#main">К содержанию</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#home" aria-label="ПФЦ, обзор">
+        <span class="brand-icon" aria-hidden="true">▱</span>
+        <span><strong>ПФЦ</strong><small>Оперативный учёт</small></span>
+      </a>
+      <nav id="nav" aria-label="Разделы"></nav>
+      <a class="settings-link" href="#settings">Настройки и данные</a>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <button id="menu" class="button menu-button" type="button" aria-expanded="false" aria-label="Разделы">☰</button>
+        <span class="breadcrumb" id="crumb">Обзор</span>
+        <span class="store-state" id="store-state">На этом устройстве</span>
+      </header>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+  <dialog id="editor" aria-labelledby="editor-title"></dialog>
+  <input id="import-file" type="file" accept=".xlsx,.json" hidden>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
