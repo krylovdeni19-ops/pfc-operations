@@ -9,6 +9,7 @@ let db;
 try{const local=fromStorage(STORAGE,null);db=local?normalize(local):newData();}catch{db=newData();}
 let search="",toastTimer,connection=null,sharedRevision=null;
 let calendarMode="month", calendarDay="", installPrompt;
+let staffingInput={area:AREAS[1],qty:"",shiftHours:"",extraHours:""};
 let profile=fromStorage(CONNECTION,null);
 const routeFromHash=()=>["#shifts","#week"].includes(location.hash)?"month":location.hash.slice(1)||"home";
 let route = routeFromHash();
@@ -182,7 +183,7 @@ const recordRows=(set,ctx)=>{
  return resultsByDay(rs[set]()).filter(r=>!search||Object.values(r).some(v=>String(v??"").toLocaleLowerCase("ru").includes(search.toLocaleLowerCase("ru"))));
 };
 const registerColumns={
- people:[c("ID","code"),c("ФИО","name"),c("Участок","area"),c("Статус","state"),c("Работает с","since","date"),c("Цикл","cycle"),c("Первый рабочий день","anchor","date"),c("Контроль","control")],
+ people:[c("ID","code"),c("ФИО","name"),c("Участок","area"),c("Статус","state"),c("Работает с","since","date"),c("Цикл","cycle"),c("Обычная смена",r=>workTime(r)),c("Первый рабочий день","anchor","date"),c("Контроль","control")],
  rates:[...employeeColumns,c("Действует с","since","date"),c("Ставка, ₽/ч","amount","money"),c("Контроль","control"),c("Комментарий","note","text",{long:true})],
  materials:[c("Код","code"),c("Материал","name"),c("Ед.","unit"),c("Остаток","balance","number"),c("Минимум","min","number"),c("Цель","target","number"),
  c("Расход за 30 дн.","use","number"),c("Запас, дней","days","number"),c("Уже заказано","ordered","number"),c("Ожидаем","expected","date"),c("Дозаказать","reorder","number"),badgeCol("Состояние","status")],
@@ -328,16 +329,51 @@ function purchasesPage(ctx){
  c("Сумма","cost","money"),c("Поставка","expected","date"),c("Просрочка поставки",r=>r.expected&&r.expected<ctx.day&&num(r.ordered)>0?"Задерживается":"", "text",{render:s=>s?badge(s,"bad"):"—"}),c("Поставщик","supplier")],rows,"materials","К закупке ничего нет.");
 }
 function outputPage(ctx) {
- return heading("Выработка по участкам","Общий объём и число людей за день. Почасовой показатель использует только дни с известными часами.",links([["volume","Внести объём"],["plans","План загрузки"]]))+controls("period")+
+ return heading("Выработка по участкам","Оцените, сколько человек нужно для заданного объёма по среднему темпу участка.",links([["volume","Внести объём"],["plans","План на 7 дней"]]))+controls("period")+
+ staffingCalculator(ctx)+
+ '<h2 class="section-title">Выработка за выбранный период</h2><p class="support workload-history">Среднее на человека — общий объём, делённый на сумму выходов. Среднее за час считается по дням с известными часами.</p>'+
  table([c("Участок","area"),c("Ед.","unit"),c("Дней","days","number"),c("Объём","qty","number"),c("Человеко-дни","personDays","number"),c("Учтённые часы","hours","number"),c("На человека в день","daily","number"),c("На человеко-час","hourly","number"),
  c("За 3 ч",r=>projection(r,3),"number"),c("За 4 ч",r=>projection(r,4),"number"),
  c("За полдня",r=>projection(r,num(db.settings.fullHours[r.area])/2),"number"),
  c("За полный день",r=>projection(r,num(db.settings.fullHours[r.area])),"number"),
  c("Часы подработки","partTime","number"),c("К проверке","issues","number")],ctx.product.summary);
 }
+function staffingCalculator(ctx){
+ const {area,qty,shiftHours,extraHours}=staffingInput;
+ const fullHours=db.settings.fullHours[area];
+ const base=ctx.product.summary.find(s=>s.area===area);
+ const forecast=workloadPlan({...staffingInput,fullHours},base);
+ const unit=unitFor(area);
+ const number=(key,label,value,options={})=>fieldControl(field(key,label,"number",[],{min:0,...options}),value,"staffing");
+ const form='<form data-staffing class="staffing-form">'+fieldControl(ar("area","Участок",true),area,"staffing")+
+  number("qty","Плановый объём, "+unit,qty,{required:true,step:1})+
+  number("shiftHours","Часов на человека без перерыва",shiftHours||fullHours,{min:.01,max:24})+
+  number("extraHours","Всего часов подработки",extraHours)+
+  '<button class="button primary" type="submit">Рассчитать</button></form>';
+ const history=base.days?'<p class="support staffing-history">Учтено дней: '+base.days+'. С известными часами: '+base.hourDays+'. Среднее за день на человека: '+decimal(base.daily)+' '+unit+'.</p>':
+  '<p class="support staffing-history">По участку пока нет дней для расчёта. <a class="plain-link" href="#volume">Внесите объём и число людей за день</a>.</p>';
+ const method=forecast.rateSource==="hours"?"Темп по фактическим часам: "+decimal(forecast.availableRate)+" "+unit+"/ч.":
+  forecast.rateSource==="estimated-hours"?"Темп оценён по среднему за день и длительности обычной смены ("+decimal(num(fullHours))+" ч).":
+  forecast.rateSource==="days"?"Оценка по среднему объёму за рабочий день на человека.":"Для прогноза нужна история с положительным объёмом.";
+ const details=[];
+ if(qty!==""&&forecast.people==null&&forecast.capacitySource===""){
+  if(forecast.availableRate)details.push("Укажите часы на человека, чтобы перевести нагрузку в численность.");
+  else if(base.daily>0)details.push('Чтобы учесть длительность смен или подработку, задайте <a class="plain-link" href="#settings">часы обычной смены по участку</a> либо внесите фактические часы.');
+ }
+ if(qty!==""&&forecast.capacitySource==="day"&&forecast.availableRate)details.push("Численность оценена по типичному рабочему дню. Для расчёта по часам укажите длительность смены.");
+ const results=qty===""?'<p class="support">Введите объём на один день, чтобы получить численность и нагрузку.</p>':
+  '<div class="workload-numbers">'+[
+   ["Нужно сотрудников",forecast.people==null?"—":decimal(forecast.people,0)],
+   [forecast.capacitySource==="day"?"На человека за день":"На человека за смену",forecast.capacity==null?"—":decimal(forecast.capacity)+" "+unit],
+   ["Всего человеко-часов",forecast.hoursNeeded==null?"—":decimal(forecast.hoursNeeded,2)+" ч"],
+   ["Часов после подработки",forecast.hoursRemaining==null?"—":decimal(forecast.hoursRemaining,2)+" ч"]
+  ].map(([label,value])=>'<div class="metric"><small>'+escape(label)+'</small><b>'+escape(value)+'</b></div>').join("")+'</div>';
+ return '<section class="workload panel" aria-labelledby="staffing-title"><div class="workload-input"><h2 id="staffing-title">Сколько людей на смену</h2><p class="support">Часы подработки складывайте. Два человека по 4 часа — это 8 часов.</p>'+
+  form+history+'</div><div class="workload-result" aria-live="polite">'+results+'<p class="support">'+escape(method)+'</p>'+details.map(d=>'<p class="support">'+d+'</p>').join("")+'</div></section>';
+}
 function projection(record,hours){
  const full=num(db.settings.fullHours[record.area]);
- const pace=record.hourly??(full>0&&record.daily!=null?record.daily/full:null);
+ const pace=workloadPlan({fullHours:full},record).availableRate;
  return pace!=null&&hours>0?pace*hours:null;
 }
 function workBacklog(ctx,row) {
@@ -357,10 +393,10 @@ function plansPage(ctx) {
    return {id:saved?.id,day,area,baseline:base?.daily,...plan,actual,assigned:onSite.hours,missing:plan.hoursNeeded!=null?Math.max(0,plan.hoursNeeded-onSite.hours-(num(saved?.extraHours)??0)):null,
      needTime:onSite.withoutTime,remainder:plan.qty!=null&&actual!=null?Math.max(plan.qty-actual,0):null};
  }));
- const cols=[c("Дата",r=>dayLabel(r.day)),c("Участок","area"),c("План + остаток","qty","number"),c("Нужно людей","people","number"),c("Нужно часов","hoursNeeded","number"),c("В графике, ч","assigned","number"),
+ const cols=[c("Дата",r=>dayLabel(r.day)),c("Участок","area"),c("План + остаток","qty","number"),c("Людей после подработки","people","number"),c("Нужно часов","hoursNeeded","number"),c("В графике, ч","assigned","number"),
  c("Часы к усилению","missing","number"),c("Выходы без времени","needTime","number"),c("Закрыто","actual","number"),c("Осталось","remainder","number"),
  c("План",r=>r,"text",{render:r=>r.id?button("Открыть","edit",{set:"plans",id:r.id}):'<button class="button" type="button" data-action="add" data-set="plans" data-day="'+escape(r.day)+'" data-area="'+escape(r.area)+'">Указать</button>'})];
- return heading("План на 7 дней","Введите ожидаемый объём и входящий остаток. Сравните с часами персонала по графику.",button("Добавить план","add",{set:"plans",look:"primary"}))+controls("week")+table(cols,rows);
+ return heading("План на 7 дней","Сравните требуемые человеко-часы с графиком. В часы подработки вносите только те, которых ещё нет в графике.",links([["output","Рассчитать людей"]])+button("Добавить план","add",{set:"plans",look:"primary"}))+controls("week")+table(cols,rows);
 }
 function checkPage(ctx) {
  const issues=[
@@ -445,7 +481,12 @@ function dayEditor(day,code,id="",addNew=false){
  if(!person||!validDay(day))return;
  const records=db.shifts.filter(s=>s.day===day&&s.person===code).sort((a,b)=>(a.start||"99").localeCompare(b.start||"99"));
  const existing=addNew?null:records.find(s=>s.id===id)??records[0];
- const row=existing??{...config.shifts.defaults,day,person:code,start:person.start||"",end:person.end||"",break:person.start&&person.end?person.break??"":""};
+ const useTemplate=!existing?.start||!existing?.end;
+ const row={...config.shifts.defaults,...existing,day,person:code,
+  start:existing?.start||person.start||"",end:existing?.end||person.end||"",
+  break:existing?.break===0?"0":text(existing?.break)||(useTemplate&&person.start&&person.end?person.break??"":"")};
+ const templateHint=useTemplate&&(person.start||person.end)?"Пустые поля времени заполняются из карточки сотрудника. Их можно изменить для этого дня.":
+  useTemplate?"Обычное время можно задать в карточке сотрудника.":"";
  const actions=records.map(s=>{
    const label=[workTime(s),s.status,s.location==="Удалённо"?"удалённо":""].filter(Boolean).join(" · ");
    return '<button type="button" class="button day-record"'+dayActions("calendar-pick",code,day,s.id)+' aria-pressed="'+(s.id===existing?.id)+'">'+escape(label)+'</button>';
@@ -455,7 +496,8 @@ function dayEditor(day,code,id="",addNew=false){
    '<div class="dialog-top"><div><h2 id="editor-title">'+escape(person.name)+'</h2><p class="support">'+escape(dayLabel(day)+" · "+(person.area||"Участок не задан"))+'</p></div>'+button("Закрыть","close")+'</div>'+
    (records.length?'<div class="day-records" aria-label="Записи за день">'+actions+'<button type="button" class="button"'+dayActions("calendar-add",code,day)+'>+ Запись</button></div>':"")+
    '<input type="hidden" name="day" value="'+escape(day)+'"><input type="hidden" name="person" value="'+escape(code)+'">'+
-   '<div class="dialog-fields">'+fields.map(f=>fieldControl(f,row[f.key],"day")).join("")+'</div><p class="error-box" role="alert"></p>'+
+   '<div class="dialog-fields">'+fields.map(f=>fieldControl(f,row[f.key],"day")).join("")+'</div>'+
+   (templateHint?'<p class="support shift-time-hint">'+escape(templateHint)+'</p>':"")+'<p class="error-box" role="alert"></p>'+
    '<div class="dialog-foot">'+(existing?button("Перенести","edit-full",{set:"shifts",id:existing.id})+button("Удалить","remove",{set:"shifts",id:existing.id,look:"danger"}):"")+
    '<button type="submit" class="button primary">Сохранить</button></div></form>';
  const dialog=openDialog(payload);
@@ -490,6 +532,7 @@ function recordError(set,row,existingId){
  if(set==="moves"&&row.type!=="Начальный остаток"&&!(num(row.qty)>0))return "Укажите количество больше нуля.";
  if(set==="shifts"&&row.replaces===row.person)return "Укажите другого сотрудника для замены.";
  if(set==="shifts"&&(row.status==="Отработана"||(row.status==="План"&&(row.start||row.end||num(row.break))))&&minutesBetween(row.start,row.end,row.break)==null)return "Укажите время начала, окончания и корректный перерыв.";
+ if(set==="shifts"&&!ABSENT.includes(row.status)&&other(r=>r.day===row.day&&r.person===row.person&&text(r.start)===row.start&&!ABSENT.includes(r.status)))return "У этого сотрудника уже есть смена с таким началом. Откройте её или укажите другое время.";
  if(set==="people"&&["2/2","3/3","4/4","5/2"].includes(row.cycle)&&!row.anchor)return "Укажите первый рабочий день цикла.";
  return "";
 }
@@ -552,9 +595,12 @@ document.addEventListener("click",async event=>{
 });
 document.addEventListener("submit",async event=>{
  const form=event.target;
- if(!form.matches("[data-settings],[data-minimum],[data-search],[data-editor],[data-connect],[data-week-print]"))return;
+ if(!form.matches("[data-settings],[data-minimum],[data-search],[data-editor],[data-connect],[data-week-print],[data-staffing]"))return;
  event.preventDefault();
  const data=Object.fromEntries(new FormData(form));
+ if(form.hasAttribute("data-staffing")){
+   staffingInput=data;render();$("[data-staffing] button")?.focus();return;
+ }
  if(form.hasAttribute("data-week-print")){
    if(!validDay(data.start))return;
    if(event.submitter?.value==="print"){
@@ -596,6 +642,11 @@ document.addEventListener("submit",async event=>{
  if(await save({...db,[set]:items}))$("#editor").close();else submit.disabled=false;
 });
 document.addEventListener("change",event=>{
+ const staffing=event.target.closest("[data-staffing]");
+ if(staffing&&event.target.name==="area"){
+   staffingInput={...Object.fromEntries(new FormData(staffing)),shiftHours:""};
+   render();$("#staffing-area")?.focus();return;
+ }
  if(event.target.id==="calendar-date"&&event.target.validity.valid&&validDay(event.target.value)){
    calendarDay=event.target.value;render();$("#calendar-date")?.focus();return;
  }

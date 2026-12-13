@@ -217,7 +217,7 @@ export function product(db,idx,from,to) {
     const total=good.reduce((n,v)=>n+v.qty,0), personDays=good.reduce((n,v)=>n+v.workers,0);
     const hours=hourly.reduce((n,v)=>n+v.hours,0);
     const pay=idx.rows.filter(s=>s.area===area&&s.status==="Отработана"&&inPeriod(s.day,from,to));
-    return {area,unit:unitFor(area),days:good.length,qty: total,enteredQty:data.filter(v=>!v.issues||v.issues==="Укажите число людей").reduce((n,v)=>n+v.qty,0),personDays,hours,daily:personDays?total/personDays:null,hourly:hours?hourly.reduce((n,v)=>n+v.qty,0)/hours:null,issues:data.filter(v=>v.issues).length,
+    return {area,unit:unitFor(area),days:good.length,hourDays:hourly.length,qty: total,enteredQty:data.filter(v=>!v.issues||v.issues==="Укажите число людей").reduce((n,v)=>n+v.qty,0),personDays,hours,daily:personDays?total/personDays:null,hourly:hours?hourly.reduce((n,v)=>n+v.qty,0)/hours:null,issues:data.filter(v=>v.issues).length,
       partTime:good.reduce((n,v)=>n+v.partTime,0),pay:round(pay.reduce((n,s)=>n+(s.amount??0),0)),missingPay:pay.filter(s=>s.amount==null).length};
   });
   return {rows,summary};
@@ -235,7 +235,20 @@ export function equipmentCheck(item,db,now=today()) {
   return "OK";
 }
 export function workloadPlan(input,baseline) {
-  const qty=(num(input.qty)??0)+(num(input.backlog)??0), extra=num(input.extraHours)??0, full=num(input.fullHours);
-  const rate=baseline?.hourly||(baseline?.daily>0&&full>0?baseline.daily/full:null);
-  return {qty,hoursNeeded:rate?qty/rate:null,people:qty===0?0:baseline?.daily>0?Math.ceil(Math.max(0,qty-(rate??0)*extra)/baseline.daily):null,availableRate:rate};
+  const qty=(num(input.qty)??0)+(num(input.backlog)??0), extra=num(input.extraHours)??0;
+  const full=num(input.fullHours), shift=num(input.shiftHours)??full;
+  const measured=baseline?.hourly>0?baseline.hourly:null;
+  const daily=baseline?.daily>0?baseline.daily:null;
+  const rate=measured??(daily&&full>0?daily/full:null);
+  const shiftCapacity=rate&&shift>0?rate*shift:null;
+  const hoursNeeded=qty===0?0:rate?qty/rate:null;
+  const hoursRemaining=hoursNeeded==null?null:Math.max(0,hoursNeeded-extra);
+  const canUseDaily=daily!=null&&(shift==null||shift===full)&&(!extra||rate);
+  const capacity=shiftCapacity??(canUseDaily?daily:null);
+  const remainingVolume=Math.max(0,qty-(rate??0)*extra);
+  const ratio=capacity?remainingVolume/capacity:null;
+  const people=qty===0||hoursRemaining===0?0:ratio==null?null:Math.ceil(ratio-ratio*Number.EPSILON*4);
+  return {qty,hoursNeeded,hoursRemaining,people,capacity,availableRate:rate,
+    capacitySource:shiftCapacity!=null?"shift":capacity!=null?"day":"",
+    rateSource:measured?"hours":rate?"estimated-hours":daily?"days":""};
 }

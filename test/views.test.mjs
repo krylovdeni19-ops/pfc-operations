@@ -9,16 +9,16 @@ test("месячный календарь открывает смену по я�
     if(!mock.has(selector))mock.set(selector,{innerHTML:"",textContent:"",open:false,showModal(){this.open=true;},querySelector:()=>node("form"),classList:{add(){},remove(){},toggle(){return false;}},setAttribute(){},addEventListener(){}});
     return mock.get(selector);
   };
-    const db=newData(false),day=today();
+  const db=newData(false),day=today();
   const makeFields=new Map();
   node("form").elements={namedItem(name){
     if(!makeFields.has(name))makeFields.set(name,{value:"Отработана",closest:()=>({})});
     return makeFields.get(name);
   }};
-  db.people=[{id:"p",code:"A",name:"Тестовый сотрудник",area:"Приемка",state:"Работает",cycle:"2/2",anchor:day},
-    {id:"p2",code:"B",name:"Подработка без смен",area:"Приемка",state:"Работает",cycle:"Подработка"}];
+  db.people=[{id:"p",code:"A",name:"Тестовый сотрудник",area:"Приемка",state:"Работает",cycle:"2/2",anchor:day,start:"08:00",end:"20:00",break:40},
+    {id:"p2",code:"B",name:"Подработка без смен",area:"Приемка",state:"Работает",cycle:"Подработка",start:"22:00",end:"05:00",break:30}];
   db.rates=[{id:"r",person:"A",since:day,amount:250}];
-  db.shifts=[{id:"s",person:"A",day,status:"Отработана",start:"09:00",end:"21:00",break:60}];
+  db.shifts=[{id:"s",person:"A",day,status:"Отработана",start:"09:00",end:"21:00",break:60},{id:"plan",person:"A",day,status:"План",break:0}];
   db.volume=[{id:"v",day,area:"Приемка",qty:2000}];
   const descriptors=new Map();
   for(const [name,value] of Object.entries({
@@ -44,6 +44,9 @@ test("месячный календарь открывает смену по я�
     }
     globalThis.location.hash="#pay";listeners.get("hashchange")();
     assert.match(node("#main").innerHTML,/2\s750/);
+    globalThis.location.hash="#output";listeners.get("hashchange")();
+    assert.match(node("#main").innerHTML,/Сколько людей на смену/);
+    assert.match(node("#main").innerHTML,/data-staffing/);
     for(const old of ["#week","#shifts"]){
       globalThis.location.hash=old;listeners.get("hashchange")();
       assert.match(node("#main").innerHTML,/График на месяц/);
@@ -54,10 +57,17 @@ test("месячный календарь открывает смену по я�
     await click("calendar-day",{day,person:"A"});
     assert.match(node("#editor").innerHTML,/data-id="s"/);
     assert.match(node("#editor").innerHTML,/value="09:00"/);
+    await click("calendar-pick",{day,person:"A",id:"plan"});
+    assert.match(node("#editor").innerHTML,/id="day-start" [^>]+value="08:00"/);
+    assert.match(node("#editor").innerHTML,/id="day-end" [^>]+value="20:00"/);
+    assert.match(node("#editor").innerHTML,/id="day-break" [^>]+value="0"/);
     await click("calendar-add",{day,person:"A"});
     assert.match(node("#editor").innerHTML,/data-id=""/);
     await click("calendar-day",{day,person:"B"});
     assert.match(node("#editor").innerHTML,/name="person" value="B"/);
+    assert.match(node("#editor").innerHTML,/id="day-start" [^>]+value="22:00"/);
+    assert.match(node("#editor").innerHTML,/id="day-end" [^>]+value="05:00"/);
+    assert.match(node("#editor").innerHTML,/id="day-break" [^>]+value="30"/);
     node('[data-mode="day"]').focus=()=>{};
     await click("calendar-view",{mode:"day"});
     assert.match(node("#main").innerHTML,/class="day-calendar no-print"/);

@@ -77,8 +77,30 @@ test("объём команды без часов, среднее по чело�
   const a=p.summary[1];
   assert.equal(a.daily,8000/3);
   assert.equal(a.hourly,600);
+  assert.equal(a.hourDays,1);
   assert.equal(workloadPlan({qty:7500},a).people,3);
   assert.equal(workloadPlan({qty:6000,extraHours:4},a).people,2);
+  const withPartTime=workloadPlan({qty:6000,fullHours:8,shiftHours:5,extraHours:4},a);
+  assert.equal(withPartTime.capacity,3000);
+  assert.equal(withPartTime.hoursNeeded,10);
+  assert.equal(withPartTime.hoursRemaining,6);
+  assert.equal(withPartTime.people,2);
+});
+test("потребность из общего объёма и выходов, в том числе без почасовой истории",()=>{
+  const db=newData(false);
+  db.volume=[{day,area:AREAS[1],qty:5000,people:2}];
+  const base=product(db,resolveShifts(db,day),day,day).summary[1];
+  const daily=workloadPlan({qty:7000},base);
+  assert.equal(daily.capacity,2500);
+  assert.equal(daily.people,3);
+  assert.equal(daily.hoursNeeded,null);
+  assert.equal(workloadPlan({qty:7500,shiftHours:4},base).people,null);
+  const shorter=workloadPlan({qty:7500,fullHours:8,shiftHours:4,extraHours:4},base);
+  assert.equal(shorter.hoursNeeded,24);
+  assert.equal(shorter.capacity,1250);
+  assert.equal(shorter.people,5);
+  assert.equal(workloadPlan({qty:1250,fullHours:8,extraHours:4},base).people,0);
+  assert.equal(workloadPlan({qty:6000},{}).people,null);
 });
 test("резервная копия должна иметь версию и неповторяющиеся ID",()=>{
   assert.throws(()=>normalize({}));

@@ -185,6 +185,19 @@ tbody tr:hover td { background: #fafaff; }
 .summary-strip .metric { border-right: 1px solid #ebedf6; }
 .two { margin-top: 16px; }
 .section-title { font-size: 20px; margin: 20px 0 8px; letter-spacing: -.018em; }
+.workload { display: grid; grid-template-columns: minmax(0,1.08fr) minmax(0,1fr); }
+.workload-input, .workload-result { padding: clamp(13px, 2vw, 22px); }
+.workload h2 { margin: 0 0 4px; font-size: 21px; line-height: 1.2; letter-spacing: -.022em; }
+.staffing-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 10px; margin: 12px 0; align-items: end; }
+.staffing-form .button { justify-self: start; }
+.workload .support, .workload-history, .shift-time-hint { font-size: 13px; }
+.workload-history, .shift-time-hint { margin-bottom: 10px; }
+.shift-time-hint { margin-top: 9px; }
+.workload-result { display: grid; align-content: center; gap: 8px; background: #f0edff; }
+.workload-numbers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.workload-numbers .metric { padding: 8px 9px; }
+.workload-numbers .metric b { font-size: clamp(18px, 2.4vw, 28px); }
+.workload-numbers .metric:first-child { color: var(--accent-dark); background: #fff; border-radius: 9px; }
 dialog {
   border: 1px solid var(--line); color: var(--ink); background: var(--paper); border-radius: 17px;
   padding: 0; width: min(660px, calc(100% - 24px)); max-height: 90dvh; box-shadow: 0 22px 65px #17153138; overscroll-behavior: contain;
@@ -289,6 +302,7 @@ dialog form, .sheet-inner { margin: 0; padding: 18px; }
   .sidebar { padding-inline: 9px; }
 }
 @media (max-width: 760px) {
+  .workload { grid-template-columns: 1fr; }
   .shell { display: block; }
   .sidebar, .breadcrumb-prefix { display: none; }
   .topbar {
