@@ -36,6 +36,9 @@ jobs:
           sed -i "s/const version = \"local\"/const version = \"$revision\"/" site/sw.js
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: site
       - uses: actions/deploy-pages@v4
         id: deployment
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
