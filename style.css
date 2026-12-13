@@ -242,6 +242,8 @@ dialog form, .sheet-inner { margin: 0; padding: 18px; }
 .settings-body { padding: 8px 15px 16px; }
 .settings-body p, .install-instructions p { margin: 0 0 10px; color: var(--muted); }
 .settings-body .field { margin: 7px 0; }
+.remember-login { display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 6px 0; font-size: 13px; }
+.remember-login input { width: 18px; min-height: 18px; height: 18px; padding: 0; }
 .install-instructions h3 { margin: 12px 0 4px; }
 .install-link { margin: 10px 0; width: 100%; }
 @media (display-mode: standalone) { .install-link, .install-panel { display: none; } }

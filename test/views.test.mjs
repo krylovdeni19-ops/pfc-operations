@@ -122,3 +122,27 @@ test("клиент общей базы обрабатывает конфликт
     assert.equal(JSON.parse(calls.at(-1).body).expected_revision,7);
   }finally{globalThis.fetch=original;}
 });
+
+test("общая база восстанавливает вход по сеансу и проверяет версию отдельным запросом",async()=>{
+  const original=globalThis.fetch;
+  let stored={access:"old-access",refresh:"old-refresh",expiresAt:0};
+  const calls=[];
+  globalThis.fetch=async (url,options)=>{
+    calls.push({url,options});
+    if(url.includes("/auth/"))return Response.json({access_token:"new-access",refresh_token:"new-refresh",expires_in:3600});
+    return Response.json([{revision:8}]);
+  };
+  try{
+    const config={url:"https://example.supabase.co",key:"sb_publishable_test",workspace:"00000000-0000-0000-0000-000000000001"};
+    const transport=await openConnection(config,{read:()=>stored,write:value=>{stored=value;}});
+    assert.equal(await transport.revision(),8);
+    assert.match(calls[0].url,/grant_type=refresh_token/);
+    assert.deepEqual(JSON.parse(calls[0].options.body),{refresh_token:"old-refresh"});
+    assert.equal(stored.refresh,"new-refresh");
+    assert.match(calls[1].url,/select=revision&/);
+    assert.equal(calls[1].options.headers.Authorization,"Bearer new-access");
+    stored=null;
+    await assert.rejects(transport.revision(),{code:"SESSION_EXPIRED"});
+    assert.equal(calls.length,2);
+  }finally{globalThis.fetch=original;}
+});

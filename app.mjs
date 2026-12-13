@@ -3,16 +3,20 @@ import {importWorkbook} from "./import.mjs?v=local";
 import {openConnection} from "./sync.mjs?v=local";
 
 const $ = s=>document.querySelector(s);
-const STORAGE="pfc-operations-v1", CONNECTION="pfc-connection-v1";
+const STORAGE="pfc-operations-v1", CONNECTION="pfc-connection-v1", SESSION="pfc-session-v1";
 const fromStorage=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
-let db;
-try{const local=fromStorage(STORAGE,null);db=local?normalize(local):newData();}catch{db=newData();}
+function localData(){
+ try{const local=fromStorage(STORAGE,null);return local?normalize(local):newData();}catch{return newData();}
+}
+let db=localData();
 let search="",toastTimer,connection=null,sharedRevision=null;
+let connecting=false,sharedWrite=false,sharedRead=false,syncProblem="",activeSessionId="";
 let calendarMode="month", calendarDay="", installPrompt;
 let staffingInput={area:AREAS[1],qty:"",shiftHours:"",extraHours:""};
 let closeDate="", closingSave=false;
 const volumeDrafts=new Map();
 let profile=fromStorage(CONNECTION,null);
+let reconnect=Boolean(profile&&fromStorage(SESSION,null));
 const routeFromHash=()=>["#shifts","#week"].includes(location.hash)?"month":location.hash.slice(1)||"home";
 let route = routeFromHash();
 const escape = s=>String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
@@ -120,10 +124,101 @@ function setStatus(s){
  status.textContent=s;
  status.setAttribute("data-connection",connection?"shared":"local");
 }
+function sharedStatus(){
+ return connecting?"Подключаемся…":syncProblem?"Общая база · "+syncProblem:connection?"Общая база":reconnect?"Общая база · вход":"На этом устройстве";
+}
+function clearRemembered(id){
+ if(!id||fromStorage(SESSION,null)?.id===id){
+  try{localStorage.removeItem(SESSION);}catch{}
+ }
+}
+function sessionVault(id,settings,restoring){
+ let persist=restoring,pending=null;
+ const matches=s=>s?.id===id&&s.url===settings.url&&s.workspace===settings.workspace;
+ const read=()=>{const saved=fromStorage(SESSION,null);return matches(saved)?saved.session:null;};
+ return {
+  read:()=>persist?read():pending,
+  write(session){
+   if(!persist){pending=session;return;}
+   if(!read())throw Object.assign(new Error("Войдите в общую базу заново."),{code:"SESSION_EXPIRED"});
+   localStorage.setItem(SESSION,JSON.stringify({id,url:settings.url,workspace:settings.workspace,session}));
+  },
+  remember(){
+   localStorage.setItem(SESSION,JSON.stringify({id,url:settings.url,workspace:settings.workspace,session:pending}));
+   persist=true;pending=null;
+  }
+ };
+}
+async function connectShared(data,restore=false){
+ if(connecting||sharedWrite||connection)return;
+ const nextProfile={url:data.url,key:data.key,workspace:data.workspace};
+ const remembered=restore?fromStorage(SESSION,null):null;
+ if(restore&&!remembered)return;
+ const id=restore?remembered.id:data.remember?addId():"";
+ const vault=id?sessionVault(id,nextProfile,restore):undefined;
+ let connected=false;
+ connecting=true;
+ setStatus(sharedStatus());
+ try {
+  const transport=await openConnection(data,vault),remote=await transport.load();
+  const clean=normalize(remote.payload);
+  if(!restore){
+   localStorage.setItem(CONNECTION,JSON.stringify(nextProfile));
+   if(vault)vault.remember();else clearRemembered();
+  }
+  profile=nextProfile;activeSessionId=id;connection=transport;db=clean;sharedRevision=remote.revision;connected=true;
+  reconnect=Boolean(id);syncProblem="";volumeDrafts.clear();
+  if(!restore)notify("Общая база подключена");
+ }catch(error){
+  if(restore&&(error.code==="SESSION_EXPIRED"||error.code==="WORKSPACE_ACCESS"))clearRemembered(id);
+  syncProblem=restore?(error.code==="SESSION_EXPIRED"||error.code==="WORKSPACE_ACCESS"?"войдите заново":"нет связи"):"";
+  if(!restore)notify(error.message);
+ }finally{connecting=false;if(connected||restore)render();else setStatus(sharedStatus());}
+}
+function editableInProgress(){
+ return $("#editor").open||document.activeElement?.matches("main input, main select, main textarea")||
+  (route==="day-close"&&volumeDrafts.has(closeDate||now()));
+}
+async function refreshShared(manual=false){
+ if(!connection||sharedRead||sharedWrite||(!manual&&editableInProgress()))return;
+ const current=connection,revision=sharedRevision;
+ sharedRead=true;
+ try {
+  const latest=await current.revision();
+  if(latest!==revision){
+   const cloud=await current.load();
+   if(connection!==current||sharedWrite||sharedRevision!==revision||(!manual&&editableInProgress()))return;
+   db=normalize(cloud.payload);sharedRevision=cloud.revision;syncProblem="";render();
+  }else if(connection===current){syncProblem="";setStatus(sharedStatus());}
+  if(manual&&connection===current)notify("Загружены актуальные записи");
+ }catch(error){
+  if(connection!==current)return;
+  if(error.code==="SESSION_EXPIRED"||error.code==="WORKSPACE_ACCESS"){
+   clearRemembered(activeSessionId||undefined);
+   activeSessionId="";connection=null;sharedRevision=null;db=localData();volumeDrafts.clear();
+   if($("#editor").open)$("#editor").close();
+   reconnect=true;syncProblem="войдите заново";render();
+  }else{syncProblem="нет связи";setStatus(sharedStatus());}
+  if(manual)notify(error.message);
+ }finally{sharedRead=false;}
+}
+function onReturnToApp(){
+ if(document.visibilityState==="hidden")return;
+ if(connection)void refreshShared();
+ else if(reconnect&&profile&&fromStorage(SESSION,null))void connectShared(profile,true);
+}
 async function save(next,message="Сохранено") {
+  if(connecting||(!connection&&reconnect)){notify("Подключитесь к общей базе, чтобы сохранить запись.");return false;}
   if (connection) {
-    try { sharedRevision=await connection.save(next,sharedRevision); }
-    catch(error){notify(error.message);return false;}
+    if(sharedWrite){notify("Подождите завершения сохранения.");return false;}
+    const current=connection;
+    sharedWrite=true;
+    try {
+      const revision=await current.save(next,sharedRevision);
+      if(connection!==current)return false;
+      sharedRevision=revision;syncProblem="";
+    }catch(error){notify(error.message);return false;}
+    finally{sharedWrite=false;}
   } else {
     try{localStorage.setItem(STORAGE,JSON.stringify(next));}
     catch{notify("Браузер не смог сохранить данные. Проверьте доступное место.");return false;}
@@ -509,14 +604,18 @@ function settingsPage() {
  full.map(([f,v])=>fieldControl(f,v,"min")).join("")+'<button class="button primary" type="submit">Сохранить</button></form></div></section>'+
  '<section class="panel ops"><div class="panel-heading"><h2>Перенос и резервные копии</h2></div><div class="settings-body"><p>Скачайте всю Google-таблицу в формате Excel (.xlsx) и выберите её здесь. Переносятся исходные записи, отчёты пересчитываются.</p><div class="actions">'+button("Импорт Excel / JSON","import")+button("Скачать копию JSON","backup")+'</div></div></section>'+
  '<section class="panel task"><div class="panel-heading"><h2>Общая база</h2></div><div class="settings-body">'+(connection?
- '<p>Подключена общая база. Записи открываются после входа.</p>'+button("Обновить из базы","reload-shared")+button("Выйти","disconnect"):
- '<p>Сейчас записи доступны на этом устройстве. После настройки общей базы войдите рабочей учётной записью.</p><form data-connect>'+profileFields.map(f=>fieldControl(f,profile?.[f.key],"shared")).join("")+loginFields.map(f=>fieldControl(f,"","shared")).join("")+'<button class="button primary" type="submit">Подключиться</button></form>')+'</div></section></div>';
+ '<p>Записи обновляются при возврате в приложение и раз в минуту, пока экран открыт. Редактируемые формы сохраняют введённые данные.</p><div class="actions">'+button("Обновить из базы","reload-shared")+button("Выйти","disconnect")+'</div>':
+ '<p>'+(reconnect?'Для сохранения в общей базе подключитесь заново.':'Сейчас записи хранятся на этом устройстве. Войдите в общую базу, чтобы работать с нескольких устройств.')+'</p>'+
+ '<form data-connect>'+profileFields.map(f=>fieldControl(f,profile?.[f.key],"shared")).join("")+loginFields.map(f=>fieldControl(f,"","shared")).join("")+
+ '<label class="remember-login"><input type="checkbox" name="remember">Запомнить вход на этом устройстве</label><div class="actions">'+
+ '<button class="button primary" type="submit"'+(connecting?" disabled":"")+'>Подключиться</button>'+
+ (reconnect?button("Открыть локальные данные","disconnect",{disabled:connecting}):"")+'</div></form>')+'</div></section></div>';
 }
 const pages={home:dashboard,month:monthPage,"day-close":dayClosePage,coverage:coveragePage,pay:payPage,purchases:purchasesPage,output:outputPage,plans:plansPage,reports:reportsPage,checks:checkPage,settings:settingsPage};
 function render(){
  if(!labels[route])route="home";
  $("#crumb").textContent=labels[route];
- setStatus(connection?"Общая база":"На этом устройстве");
+ setStatus(sharedStatus());
  const navigation=groups.map(([label,nav])=>(label?'<div class="group">'+escape(label)+'</div>':"")+nav.map(([key,title,color])=>navLink(key,title,color)).join("")).join("")+'<div class="nav-settings">'+navLink("settings",labels.settings)+'</div>';
  $("#nav").innerHTML=navigation;
  $("#all-nav").innerHTML=navigation+'<button type="button" class="button install-link" data-action="install-app">'+icon("install")+'Установить приложение</button>';
@@ -715,9 +814,17 @@ document.addEventListener("click",async event=>{
      if(await save({...db,[set]:db[set].filter(x=>x.id!==id)},"Запись удалена"))$("#editor").close();
      break;
    }
-   case "disconnect":connection=null;sharedRevision=null;db=fromStorage(STORAGE,null)?normalize(fromStorage(STORAGE,null)):newData();render();notify("Открыты локальные данные");break;
+   case "disconnect":{
+     if(connecting||sharedWrite)return;
+     const current=connection;
+     if(activeSessionId||!current)clearRemembered(activeSessionId||undefined);
+     connection=null;activeSessionId="";sharedRevision=null;reconnect=false;syncProblem="";
+     db=localData();volumeDrafts.clear();render();notify("Открыты локальные данные");
+     current?.signOut().catch(()=>{});
+     break;
+   }
    case "reload-shared":
-     try{const cloud=await connection.load();db=normalize(cloud.payload);sharedRevision=cloud.revision;render();notify("Загружены актуальные записи");}catch(e){notify(e.message);}break;
+     await refreshShared(true);break;
  }
 });
 document.addEventListener("submit",async event=>{
@@ -759,15 +866,7 @@ document.addEventListener("submit",async event=>{
    await save({...db,settings:{...db.settings,minimums,fullHours}});return;
  }
  if(form.hasAttribute("data-connect")){
-   try {
-     setStatus("Подключаемся…");
-     const transport=await openConnection(data);
-     const remote=await transport.load();
-     const clean=normalize(remote.payload);
-     profile={url:data.url,key:data.key,workspace:data.workspace};
-     localStorage.setItem(CONNECTION,JSON.stringify(profile));
-     connection=transport;db=clean;sharedRevision=remote.revision;render();notify("Общая база подключена");
-   }catch(error){setStatus("На этом устройстве");notify(error.message);}
+   await connectShared(data);
    return;
  }
  const {set,id}=form.dataset,row={id:id||addId(),...Object.fromEntries(Object.entries(data).map(([k,v])=>[k,text(v)]))};
@@ -822,6 +921,16 @@ window.addEventListener("hashchange",()=>{
 });
 window.addEventListener("afterprint",()=>document.body.classList.remove("print-week"));
 window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
+window.addEventListener("focus",onReturnToApp);
+window.addEventListener("online",onReturnToApp);
+document.addEventListener("visibilitychange",onReturnToApp);
+window.addEventListener("storage",event=>{
+ if(event.key!==SESSION||!activeSessionId||fromStorage(SESSION,null)?.id===activeSessionId)return;
+ connection=null;activeSessionId="";sharedRevision=null;reconnect=true;syncProblem="войдите заново";
+ db=localData();volumeDrafts.clear();
+ if($("#editor").open)$("#editor").close();
+ render();
+});
 const serviceWorker=globalThis.navigator?.serviceWorker;
 if(serviceWorker){
  let wasControlled=Boolean(serviceWorker.controller);
@@ -832,3 +941,7 @@ if(serviceWorker){
  serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(error=>console.warn("ПФЦ: не удалось включить автономный запуск",error));
 }
 render();
+if(typeof document.visibilityState==="string"){
+ setInterval(onReturnToApp,60000);
+ onReturnToApp();
+}
