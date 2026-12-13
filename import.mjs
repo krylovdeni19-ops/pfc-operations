@@ -1,4 +1,4 @@
-import {addId,daysAfter,newData,normalize,text} from "./model.mjs";
+import {addId,daysAfter,newData,normalize,text} from "./model.mjs?v=local";
 
 const decoder=new TextDecoder();
 const maxXml=16*1024*1024;

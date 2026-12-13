@@ -8,24 +8,24 @@
   <meta name="apple-mobile-web-app-title" content="ПФЦ">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>ПФЦ · Оперативный учёт</title>
-  <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/png" href="./icons/app-192.png">
-  <link rel="apple-touch-icon" href="./icons/apple-touch.png">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="manifest" href="./manifest.webmanifest?v=local">
+  <link rel="icon" type="image/png" href="./icons/app-192.png?v=local">
+  <link rel="apple-touch-icon" href="./icons/apple-touch.png?v=local">
+  <link rel="stylesheet" href="./style.css?v=local">
 </head>
 <body>
   <a class="skip" href="#main">К содержанию</a>
   <div class="shell">
     <aside class="sidebar">
       <a class="brand" href="#home" aria-label="ПФЦ, обзор">
-        <img src="./icons/app-192.png" width="42" height="42" class="brand-icon" alt="">
+        <img src="./icons/app-192.png?v=local" width="42" height="42" class="brand-icon" alt="">
         <span><strong>ПФЦ</strong><small>Оперативный учёт</small></span>
       </a>
       <nav id="nav" aria-label="Разделы"></nav>
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <a class="mobile-brand" href="#home" aria-label="ПФЦ, обзор"><img src="./icons/app-192.png" width="29" height="29" alt=""></a>
+        <a class="mobile-brand" href="#home" aria-label="ПФЦ, обзор"><img src="./icons/app-192.png?v=local" width="29" height="29" alt=""></a>
         <span class="breadcrumb"><span class="breadcrumb-prefix">ПФЦ</span><span id="crumb">Обзор</span></span>
         <span class="store-state" id="store-state">На этом устройстве</span>
       </header>
@@ -47,6 +47,6 @@
   <dialog id="editor" aria-labelledby="editor-title"></dialog>
   <input id="import-file" type="file" accept=".xlsx,.json" hidden>
   <div id="toast" class="toast" role="status" hidden></div>
-  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./app.mjs?v=local"></script>
 </body>
 </html>

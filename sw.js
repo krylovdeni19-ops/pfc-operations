@@ -1,11 +1,12 @@
 // The Pages workflow replaces the local version with a hash of the published files.
 const scope = new URL(self.registration.scope);
 const cachePrefix = "pfc-operations-shell-" + scope.pathname + "-";
-const cacheName = cachePrefix + "local";
+const version = "local";
+const cacheName = cachePrefix + version;
 const assets = [
   "index.html", "style.css", "app.mjs", "model.mjs", "import.mjs", "sync.mjs",
   "manifest.webmanifest", "icons/app-192.png", "icons/app-512.png", "icons/apple-touch.png"
-].map(path => new URL(path, scope).href);
+].map(path => new URL(path + "?v=" + version, scope).href);
 const [documentUrl] = assets;
 const shell = new Set(assets);
 

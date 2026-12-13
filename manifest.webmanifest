@@ -10,7 +10,7 @@
   "background_color": "#f5f6fb",
   "theme_color": "#f5f6fb",
   "icons": [
-    {"src": "./icons/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "./icons/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+    {"src": "./icons/app-192.png?v=local", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "./icons/app-512.png?v=local", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
   ]
 }

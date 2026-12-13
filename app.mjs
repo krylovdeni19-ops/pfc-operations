@@ -1,6 +1,6 @@
-import {AREAS,CYCLES,SHIFT_STATUS,MOVEMENT,EQUIPMENT,TASK_STATUS,ABSENT,addId,text,num,validDay,daysAfter,today,inPeriod,unitFor,newData,normalize,resolveShifts,calendar,coverage,payroll,stock,product,taskCheck,equipmentCheck,workloadPlan,minutesBetween} from "./model.mjs";
-import {importWorkbook} from "./import.mjs";
-import {openConnection} from "./sync.mjs";
+import {AREAS,CYCLES,SHIFT_STATUS,MOVEMENT,EQUIPMENT,TASK_STATUS,ABSENT,addId,text,num,validDay,daysAfter,today,inPeriod,unitFor,newData,normalize,resolveShifts,calendar,coverage,payroll,stock,product,taskCheck,equipmentCheck,workloadPlan,minutesBetween} from "./model.mjs?v=local";
+import {importWorkbook} from "./import.mjs?v=local";
+import {openConnection} from "./sync.mjs?v=local";
 
 const $ = s=>document.querySelector(s);
 const STORAGE="pfc-operations-v1", CONNECTION="pfc-connection-v1";
