@@ -3,20 +3,26 @@ import assert from "node:assert/strict";
 import {newData,today} from "../model.mjs";
 import {openConnection} from "../sync.mjs";
 
-test("интерфейс рендерит все разделы на данных управления ПФЦ",async()=>{
-  const mock=new Map(), listeners=new Map();
+test("месячный календарь открывает смену по ячейке и сохраняет старые ссылки",async()=>{
+  const mock=new Map(), listeners=new Map(), events=new Map();
   const node=selector=>{
-    if(!mock.has(selector))mock.set(selector,{innerHTML:"",textContent:"",classList:{add(){},remove(){},toggle(){return false;}},setAttribute(){},addEventListener(){}});
+    if(!mock.has(selector))mock.set(selector,{innerHTML:"",textContent:"",open:false,showModal(){this.open=true;},querySelector:()=>node("form"),classList:{add(){},remove(){},toggle(){return false;}},setAttribute(){},addEventListener(){}});
     return mock.get(selector);
   };
   const db=newData(false),day=today();
-  db.people=[{id:"p",code:"A",name:"Тестовый сотрудник",area:"Приемка",state:"Работает",cycle:"2/2",anchor:day}];
+  const makeFields=new Map();
+  node("form").elements={namedItem(name){
+    if(!makeFields.has(name))makeFields.set(name,{value:"Отработана",closest:()=>({})});
+    return makeFields.get(name);
+  }};
+  db.people=[{id:"p",code:"A",name:"Тестовый сотрудник",area:"Приемка",state:"Работает",cycle:"2/2",anchor:day},
+    {id:"p2",code:"B",name:"Подработка без смен",area:"Приемка",state:"Работает",cycle:"Подработка"}];
   db.rates=[{id:"r",person:"A",since:day,amount:250}];
   db.shifts=[{id:"s",person:"A",day,status:"Отработана",start:"09:00",end:"21:00",break:60}];
   db.volume=[{id:"v",day,area:"Приемка",qty:2000}];
   const descriptors=new Map();
   for(const [name,value] of Object.entries({
-    document:{querySelector:node,addEventListener(){}},
+    document:{querySelector:node,addEventListener:(name,fn)=>events.set(name,fn)},
     window:{addEventListener:(name,fn)=>listeners.set(name,fn),scrollTo(){}},
     location:{hash:"#home"},
     localStorage:{getItem:k=>k==="pfc-operations-v1"?JSON.stringify(db):null}
@@ -26,7 +32,7 @@ test("интерфейс рендерит все разделы на данны�
   }
   try{
     await import("../app.mjs");
-    const pages=["home","shifts","people","week","month","coverage","materials","moves","purchases","equipment","pay","rates","volume","output","plans","reports","tasks","checks","settings"];
+    const pages=["home","people","month","coverage","materials","moves","purchases","equipment","pay","rates","volume","output","plans","reports","tasks","checks","settings"];
     for(const id of pages){
       globalThis.location.hash="#"+id;
       listeners.get("hashchange")();
@@ -35,8 +41,22 @@ test("интерфейс рендерит все разделы на данны�
     }
     globalThis.location.hash="#pay";listeners.get("hashchange")();
     assert.match(node("#main").innerHTML,/2\s750/);
-    globalThis.location.hash="#week";listeners.get("hashchange")();
-    assert.match(node("#main").innerHTML,/Тестовый сотрудник/);
+    for(const old of ["#week","#shifts"]){
+      globalThis.location.hash=old;listeners.get("hashchange")();
+      assert.match(node("#main").innerHTML,/График на месяц/);
+      assert.doesNotMatch(node("#nav").innerHTML,/href="#(?:week|shifts)"/);
+    }
+    assert.match(node("#main").innerHTML,/Подработка без смен/);
+    const click=(action,params={})=>events.get("click")({target:{closest:()=>({dataset:{action,...params}})}});
+    await click("calendar-day",{day,person:"A"});
+    assert.match(node("#editor").innerHTML,/data-id="s"/);
+    assert.match(node("#editor").innerHTML,/value="09:00"/);
+    await click("calendar-add",{day,person:"A"});
+    assert.match(node("#editor").innerHTML,/data-id=""/);
+    await click("calendar-day",{day,person:"B"});
+    assert.match(node("#editor").innerHTML,/name="person" value="B"/);
+    await click("week-print-open");
+    assert.match(node("#editor").innerHTML,/Печать \/ PDF/);
   }finally{
     for(const [name,descriptor] of descriptors)if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];
   }

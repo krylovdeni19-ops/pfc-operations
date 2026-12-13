@@ -43,6 +43,20 @@ test("2/2, 3/3, 4/4 и 5/2, дни до первого выхода",()=>{
   }
 });
 
+test("календарь позволяет назначить подработку без ранее внесённых смен",()=>{
+  const db=newData(false);
+  db.people=[someone("2",AREAS[1],"Подработка")];
+  assert.equal(calendar(db,resolveShifts(db,day),day,1).rows.length,0);
+  assert.equal(calendar(db,resolveShifts(db,day),day,1,true).rows[0].marks[0],"");
+  db.shifts=[shift("2",{status:"План",start:"",end:"",break:""})];
+  const idx=resolveShifts(db,day);
+  const cal=calendar(db,idx,day,1,true);
+  assert.equal(cal.rows[0].marks[0],"П");
+  assert.equal(cal.entries[0].minutes,null);
+  assert.equal(coverage(db,cal)[0].areas[1].withoutTime,1);
+  assert.equal(payroll(idx,day,day).paid,0);
+});
+
 test("учёт запасов и дозаказ",()=>{
   const db=newData(false);db.materials=[{code:"X",min:5,target:20,ordered:3,price:12.5}];
   db.moves=[{day,code:"X",type:"Начальный остаток",qty:10},{day,code:"X",type:"Поступление",qty:12},{day,code:"X",type:"Выдача",qty:18}];

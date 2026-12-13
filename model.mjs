@@ -84,11 +84,13 @@ export function resolveShifts(db,now=today()) {
     const person=employeeMap.get(s.person),area=s.area||person?.area||"";
     const working=s.status==="План"||s.status==="Отработана";
     const minutes=working?minutesBetween(s.start,s.end,s.break):null;
+    const pause=num(s.break);
+    const planWithoutTime=s.status==="План"&&!s.start&&!s.end&&(pause===null||pause===0);
     let issue="";
     if (!validDay(s.day)||!s.person||!SHIFT_STATUS.includes(s.status)) issue="Проверьте дату, сотрудника и статус";
     else if (!person) issue="ID вне справочника";
     else if (working&&!AREAS.includes(area)) issue="Укажите участок";
-    else if (working&&minutes==null) issue="Проверьте время и перерыв";
+    else if (working&&!planWithoutTime&&minutes==null) issue="Проверьте время и перерыв";
     else if (working&&startCounts.get(key(s.day,s.person,s.start))>1) issue="Дубль начала смены";
     const row={...s,area,name:person?.name||s.person,format:person?.cycle,issue,minutes,working,remote:s.location==="Удалённо"};
     if (!issue) pushIndex(byDay,key(s.day,s.person),row);
@@ -122,12 +124,12 @@ export function cycleDay(person,day) {
   if (!config) return "";
   return daysBetween(person.anchor,day)%(config[0]+config[1])<config[0]?"П":"В";
 }
-export function calendar(db,shiftIndex,from,count) {
+export function calendar(db,shiftIndex,from,count,editable=false) {
   const dates=Array.from({length:count},(_,i)=>daysAfter(from,i));
   const rows=[],entries=[];
-  const existing=new Set(shiftIndex.rows.filter(s=>s.counted&&dates.includes(s.day)).map(s=>s.person));
+  const existing=new Set(shiftIndex.rows.filter(s=>(editable||s.counted)&&dates.includes(s.day)).map(s=>s.person));
   for (const person of db.people) {
-    if ((person.state==="Неактивен"||person.cycle==="Подработка")&&!existing.has(person.code)) continue;
+    if ((person.state==="Неактивен"||(!editable&&person.cycle==="Подработка"))&&!existing.has(person.code)) continue;
     const marks=[];
     for (const day of dates) {
       const k=key(day,person.code), actual=shiftIndex.byDay.get(k)??[];
