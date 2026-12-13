@@ -196,9 +196,13 @@ function dashboard(ctx) {
   panel("Оборудование",EQUIPMENT.map(s=>[s,db.equipment.filter(e=>e.status===s).length]),"equipment","stock")+
   panel("Задачи",[["В работе",db.tasks.filter(s=>s.status==="В работе").length],["Просрочено",db.tasks.filter(s=>taskCheck(s,day)==="Просрочено").length],["Срок сегодня",db.tasks.filter(s=>taskCheck(s,day)==="Срок сегодня").length]],"tasks","task")+"</div>";
 }
-const markStyles={"П":"plan","Ф":"fact","В":"rest","О":"away","Н":"away","Б":"away","СВ":"away","ОТ":"away","З":"plan","ЗФ":"fact","ЗМ":"away","У":"remote","УФ":"remote"};
-const legends={"П":"План","Ф":"Факт","В":"Выходной","О":"Отмена","Н":"Неявка","Б":"Больничный","СВ":"Согласованный выходной","ОТ":"Отпуск","З":"Замена","ЗФ":"Факт замены","ЗМ":"Заменён","У":"Удалённый план","УФ":"Удалённый факт"};
-const markup=m=>m?'<span class="mark mark-'+markStyles[m]+'">'+m+'</span>':"";
+const calendarMarks={
+ "П":["plan","План"],"Ф":["fact","Отработана"],"В":["rest","Выходной"],"О":["cancelled","Отмена"],
+ "Н":["no-show","Неявка"],"Б":["sick","Больничный"],"СВ":["agreed","Согласованный выходной"],"ОТ":["vacation","Отпуск"],
+ "З":["replacement","Замена"],"ЗФ":["replacement-done","Замена отработана"],"ЗМ":["replaced","Заменён"],
+ "У":["remote","Удалённый план"],"УФ":["remote-done","Удалённо отработана"],"!":["review","Запись к проверке"]
+};
+const markup=m=>m?'<span class="mark mark-'+calendarMarks[m][0]+'">'+m+'</span>':"";
 const onsiteMarks=new Set(["П","Ф","З","ЗФ"]);
 const weekend=day=>[0,6].includes(new Date(day+"T00:00:00Z").getUTCDay());
 const dayActions=(action,code,day,id="")=>' data-action="'+action+'" data-person="'+escape(code)+'" data-day="'+escape(day)+'"'+(id?' data-id="'+escape(id)+'"':"");
@@ -220,14 +224,14 @@ function monthPage(ctx) {
      const day=cal.dates[i],records=entries.get(JSON.stringify([person.code,day]))??[];
      const issue=records.find(r=>r.issue||r.replacementIssue);
      const m=mark|| (issue?"!":"");
-     const caption=[person.name,dayLabel(day),legends[m]??(m==="!"?"Запись к проверке":"Нет смены"),records.length>1?"Записей: "+records.length:""].filter(Boolean).join(", ");
-     return '<td class="'+columnClass(day)+'"><button type="button" class="calendar-day"'+dayActions("calendar-day",person.code,day)+' aria-label="'+escape(caption)+'" title="'+escape(caption)+'">'+(m==="!"?'<span class="mark mark-away">!</span>':markup(m)||'<span class="calendar-dot" aria-hidden="true">·</span>')+(records.length>1?'<span class="calendar-count" aria-hidden="true">'+records.length+'</span>':"")+'</button></td>';
+     const caption=[person.name,dayLabel(day),calendarMarks[m]?.[1]??"Нет смены",records.length>1?"Записей: "+records.length:""].filter(Boolean).join(", ");
+     return '<td class="calendar-slot '+columnClass(day)+'"><button type="button" class="calendar-day"'+dayActions("calendar-day",person.code,day)+' aria-label="'+escape(caption)+'" title="'+escape(caption)+'">'+(markup(m)||'<span class="calendar-dot" aria-hidden="true">·</span>')+(records.length>1?'<span class="calendar-count" aria-hidden="true">'+records.length+'</span>':"")+'</button></td>';
    }).join("");
-   return '<tr><th scope="row" class="person-cell"><span class="calendar-person" title="'+escape(person.name)+'">'+escape(person.name)+'</span><small>'+escape([person.code,person.cycle].filter(Boolean).join(" · "))+'</small></th><td class="calendar-total">'+marks.filter(m=>onsiteMarks.has(m)).length+'</td>'+cells+'</tr>';
+   return '<tr><td class="calendar-id">'+escape(person.code)+'</td><th scope="row" class="person-cell">'+escape(person.name)+'</th><td class="calendar-cycle">'+escape(person.cycle)+'</td><td class="calendar-total">'+marks.filter(m=>onsiteMarks.has(m)).length+'</td>'+cells+'</tr>';
  }).join("");
  return heading("График на месяц","Нажмите день сотрудника, чтобы отметить смену или отсутствие.",button("Печать недели","week-print-open")+button("Печать месяца","print"))+controls("month")+
-  '<details class="calendar-legend"><summary>Обозначения</summary><div class="legend">'+Object.entries(legends).map(([m,l])=>'<span>'+markup(m)+escape(l)+'</span>').join("")+'<span><span class="mark mark-away">!</span>Запись к проверке</span></div></details>'+
-  (cal.rows.length?'<div class="tablebox calendar" tabindex="0" aria-label="График сотрудников по дням"><table><thead><tr><th scope="col" class="person-cell">Сотрудник</th><th scope="col" class="calendar-total" title="Выходы на ПФЦ">Итого</th>'+dayHeads+'</tr></thead><tbody>'+body+'</tbody><tfoot><tr><th scope="row" class="person-cell">На ПФЦ</th><td></td>'+heads+'</tr></tfoot></table></div>':'<div class="tablebox empty">Добавьте сотрудника, чтобы внести первую смену. <a class="plain-link" href="#people">Открыть сотрудников</a></div>');
+  '<ul class="calendar-legend" aria-label="Обозначения графика">'+Object.entries(calendarMarks).map(([m,[,label]])=>'<li>'+markup(m)+escape(label)+'</li>').join("")+'</ul>'+
+  (cal.rows.length?'<div class="tablebox calendar" tabindex="0" aria-label="График сотрудников по дням"><table><thead><tr><th scope="col" class="calendar-id">ID</th><th scope="col" class="person-cell">ФИО</th><th scope="col" class="calendar-cycle">Цикл</th><th scope="col" class="calendar-total" title="Выходы на ПФЦ">Выходов</th>'+dayHeads+'</tr></thead><tbody>'+body+'</tbody><tfoot><tr><td></td><th scope="row" class="person-cell">На ПФЦ</th><td></td><td></td>'+heads+'</tr></tfoot></table></div>':'<div class="tablebox empty">Добавьте сотрудника, чтобы внести первую смену. <a class="plain-link" href="#people">Открыть сотрудников</a></div>');
 }
 function weekReport(week) {
  const cal=calendar(db,resolveShifts(db),week,7);
@@ -237,8 +241,17 @@ function weekReport(week) {
 }
 function coveragePage(ctx) {
  const cov=coverage(db,monthCalendar(ctx));
- const headers=[c("Дата",r=>dayLabel(r.day)),...AREAS.map(a=>c(a,r=>r.areas.find(x=>x.area===a),"text",{render:x=>badge(x.minimum==null?String(x.count):x.count+" / "+x.minimum,x.shortage>0?"bad":x.minimum==null?"":"good")})),c("Не хватает",r=>r.areas.some(x=>x.minimum!=null)?r.areas.reduce((n,x)=>n+(x.shortage??0),0):null,"number")];
- return heading("Покрытие по участкам","На ПФЦ: назначено / минимум. Удалённая работа исключена.",links([["settings","Задать минимум"]]))+controls("month")+table(headers,cov);
+ const hasMinimum=cov[0].areas.some(x=>x.minimum!=null);
+ const headers=cov[0].areas.map(({area,minimum})=>'<th scope="col">'+escape(area)+(minimum==null?"":'<small>Мин. '+escape(decimal(minimum))+'</small>')+'</th>').join("");
+ const rows=cov.map(({day,areas})=>{
+   const shortage=areas.reduce((total,x)=>total+(x.shortage??0),0);
+   const cells=areas.map(x=>'<td>'+ (x.shortage>0?badge(String(x.count),"bad"):escape(x.count))+'</td>').join("");
+   return '<tr'+(day===ctx.day?' class="coverage-today"':weekend(day)?' class="coverage-weekend"':"")+'><th scope="row"'+(day===ctx.day?' aria-current="date"':"")+'>'+escape(dayLabel(day))+'</th>'+cells+
+     (hasMinimum?'<td class="coverage-shortage">'+(shortage?badge(decimal(shortage),"bad"):"—")+'</td>':"")+'</tr>';
+ }).join("");
+ const description=hasMinimum?"Людей на ПФЦ по дням. Красным отмечены участки ниже минимума.":"Людей на ПФЦ по дням. Задайте минимум, чтобы видеть нехватку.";
+ return '<section class="coverage">'+heading("Покрытие по участкам",description,links([["settings","Минимум по участкам"]]))+controls("month")+
+  '<div class="tablebox"><table><thead><tr><th scope="col">Дата</th>'+headers+(hasMinimum?'<th scope="col">Не хватает</th>':"")+'</tr></thead><tbody>'+rows+'</tbody></table></div></section>';
 }
 function payPage(ctx) {
  const p=ctx.pay;
