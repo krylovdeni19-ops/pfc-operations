@@ -9,7 +9,7 @@ test("месячный календарь открывает смену по я�
     if(!mock.has(selector))mock.set(selector,{innerHTML:"",textContent:"",open:false,showModal(){this.open=true;},querySelector:()=>node("form"),classList:{add(){},remove(){},toggle(){return false;}},setAttribute(){},addEventListener(){}});
     return mock.get(selector);
   };
-  const db=newData(false),day=today();
+    const db=newData(false),day=today();
   const makeFields=new Map();
   node("form").elements={namedItem(name){
     if(!makeFields.has(name))makeFields.set(name,{value:"Отработана",closest:()=>({})});
@@ -32,6 +32,9 @@ test("месячный календарь открывает смену по я�
   }
   try{
     await import("../app.mjs");
+    assert.match(node("#main").innerHTML,/Число сотрудников по дням/);
+    assert.match(node("#mobile-links").innerHTML,/href="#month"/);
+    assert.match(node("#all-nav").innerHTML,/href="#settings"/);
     const pages=["home","people","month","coverage","materials","moves","purchases","equipment","pay","rates","volume","output","plans","reports","tasks","checks","settings"];
     for(const id of pages){
       globalThis.location.hash="#"+id;
@@ -55,6 +58,11 @@ test("месячный календарь открывает смену по я�
     assert.match(node("#editor").innerHTML,/data-id=""/);
     await click("calendar-day",{day,person:"B"});
     assert.match(node("#editor").innerHTML,/name="person" value="B"/);
+    node('[data-mode="day"]').focus=()=>{};
+    await click("calendar-view",{mode:"day"});
+    assert.match(node("#main").innerHTML,/class="day-calendar no-print"/);
+    assert.match(node("#main").innerHTML,/id="calendar-date"[^>]*value="\d{4}-\d{2}-\d{2}"/);
+    assert.match(node("#main").innerHTML,/class="month-grid print-grid"/);
     await click("week-print-open");
     assert.match(node("#editor").innerHTML,/Печать \/ PDF/);
   }finally{

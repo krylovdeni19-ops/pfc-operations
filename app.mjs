@@ -8,6 +8,7 @@ const fromStorage=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(ke
 let db;
 try{const local=fromStorage(STORAGE,null);db=local?normalize(local):newData();}catch{db=newData();}
 let search="",toastTimer,connection=null,sharedRevision=null;
+let calendarMode="month", calendarDay="", installPrompt;
 let profile=fromStorage(CONNECTION,null);
 const routeFromHash=()=>["#shifts","#week"].includes(location.hash)?"month":location.hash.slice(1)||"home";
 let route = routeFromHash();
@@ -79,11 +80,42 @@ const groups=[
 ];
 const labels=Object.fromEntries(groups.flatMap(g=>g[1].map(([key,title])=>[key,title])));
 labels.settings="Настройки и данные";
+const iconPaths={
+ home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+ month:"M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18m-14 5h3m4 0h3m-10 3h3",
+ people:"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-2-12a4 4 0 0 1 0 8M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
+ coverage:"M4 20V4m0 16h16M8 16v-3m4 3V8m4 8v-5m4 5V6",
+ materials:"m12 3 9 5-9 5-9-5 9-5Zm-9 5v8l9 5 9-5V8m-9 5v8M7.5 5.5l9 5",
+ moves:"M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4",
+ purchases:"M3 4h3l3 11h10l2-8H7m3 13h.01m8 0h.01",
+ equipment:"M7 3h10v18H7z M10 17h4m-4-10h4",
+ pay:"M3 6h18v13H3z M3 10h18m-14 5h4",
+ rates:"M12 3v18m4-15H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H8",
+ volume:"M3 20h18M6 17v-6m6 6V7m6 10V4",
+ output:"m3 17 6-6 4 4 7-9m-6 0h6v6",
+ plans:"M8 5H5v16h14V5h-3M8 3h8v4H8z M8 12h8m-8 4h6",
+ reports:"M5 3h10l4 4v14H5z M14 3v5h5m-10 4h6m-6 4h6",
+ tasks:"M4 5h16v15H4z m4 8 3 3 5-6",
+ checks:"m12 3 9 4v5c0 4-4 7-9 9-5-2-9-5-9-9V7l9-4Zm0 5v5m0 3h.01",
+ settings:"M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm-1-5h2l1 3 2 1 3-1 2 3-2 2v2l2 2-2 3-3-1-2 1-1 3h-2l-1-3-2-1-3 1-2-3 2-2v-2L3 9l2-3 3 1 2-1 1-3Z",
+ more:"M5 12h.01m7 0h.01m7 0h.01",
+ clock:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l3 2",
+ arrow:"M5 12h14m-6-6 6 6-6 6",left:"m15 6-6 6 6 6",right:"m9 6 6 6-6 6",
+ install:"M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"
+};
+const icon=key=>'<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(key==="more"?3.5:1.75)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+iconPaths[key]+'"/></svg>';
+const mobilePages=[["home","Обзор"],["month","График"],["materials","Склад"],["pay","ФОТ"]];
+const mobileRoots={people:"month",coverage:"month",moves:"materials",purchases:"materials",equipment:"materials",rates:"pay"};
+const navLink=(key,title,color="")=>'<a class="navlink '+color+'" href="#'+key+'"'+(key===route?' aria-current="page"':'')+'>'+icon(key)+'<span>'+escape(title)+'</span></a>';
 function notify(message) {
  const toast=$("#toast");toast.textContent=message;toast.hidden=false;
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toast.hidden=true;},4100);
 }
-function setStatus(s){$("#store-state").textContent=s;}
+function setStatus(s){
+ const status=$("#store-state");
+ status.textContent=s;
+ status.setAttribute("data-connection",connection?"shared":"local");
+}
 async function save(next,message="Сохранено") {
   if (connection) {
     try { sharedRevision=await connection.save(next,sharedRevision); }
@@ -137,7 +169,7 @@ function table(columns,rows,set="",empty="Пока нет записей."){
 const problem=(label,key)=>c(label,key,"text",{render:s=>s?badge(s,"bad"):badge("OK","good")});
 const badgeCol=(label,key)=>c(label,key,"text",{render:s=>badge(s,["В норме","OK","Отработана","Готово","В эксплуатации"].includes(s)?"good":["К закупке","Просрочено","В ремонте","Гарантия ≤ 30 дней","Минусовой остаток"].includes(s)?"warn":"")});
 const metrics=(list,style="summary-strip")=>'<div class="'+style+'">'+list.map(([l,v,look])=>'<div class="metric '+(look||"")+'"><small>'+escape(l)+'</small><b>'+escape(v)+'</b></div>').join("")+'</div>';
-const panel=(title,lst,link="",flavor="")=>'<section class="panel '+flavor+'"><div class="panel-heading"><h2>'+escape(title)+'</h2>'+(link?'<a href="#'+link+'">Открыть</a>':"")+'</div><dl class="metric-list">'+lst.map(([l,v])=>'<div><dt>'+escape(l)+'</dt><dd>'+escape(v)+'</dd></div>').join("")+'</dl></section>';
+const panel=(title,lst,link="",flavor="")=>'<section class="panel '+flavor+'"><div class="panel-heading"><h2>'+icon(link)+escape(title)+'</h2><a href="#'+link+'" aria-label="Открыть '+escape(title)+'">'+icon("arrow")+'</a></div><dl class="metric-list">'+lst.map(([l,v])=>'<div><dt>'+escape(l)+'</dt><dd>'+escape(v)+'</dd></div>').join("")+'</dl></section>';
 const employeeColumns=[c("ID","person"),c("ФИО",r=>whoName(r.person))];
 const resultsByDay=(rows)=>rows.slice().sort((a,b)=>(b.day??b.since??"").localeCompare(a.day??a.since??""));
 const recordRows=(set,ctx)=>{
@@ -173,6 +205,15 @@ function monthCalendar(ctx,editable=false) {
  const max=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
  return calendar(db,ctx.idx,first,max,editable);
 }
+function staffingOverview(day,idx){
+ const schedule=calendar(db,idx,day,7);
+ const daily=schedule.dates.map(date=>new Set(schedule.entries.filter(s=>s.day===date&&!s.remote).map(s=>s.person)).size);
+ const scale=Math.max(1,...daily);
+ const chart=schedule.dates.map((date,i)=>'<li'+(i===0?' class="today" aria-current="date"':"")+'><b aria-label="'+daily[i]+' чел.">'+daily[i]+'</b><span class="chart-track" aria-hidden="true"><span style="--level:'+Math.round(daily[i]/scale*100)+'%"></span></span><time datetime="'+date+'">'+date.slice(8)+'.'+date.slice(5,7)+'</time></li>').join("");
+ const areas=coverage(db,schedule)[0].areas.map(({area,count,minimum,shortage})=>'<div><dt>'+escape(area)+'</dt><dd'+(shortage>0?' class="area-under"':"")+'>'+count+(minimum!=null?' <span>/ '+minimum+'</span>':"")+'</dd></div>').join("");
+ return '<section class="staffing"><div class="staffing-chart"><div class="staffing-heading"><div><h2>Выходы на ПФЦ</h2><p>План и факт на ближайшие 7 дней</p></div><a class="button" href="#month">'+icon("month")+'График</a></div><ol class="staff-chart" aria-label="Число сотрудников по дням">'+chart+'</ol></div>'+
+  '<div class="staffing-today"><span class="staffing-date">'+escape(dayLabel(day))+'</span><h2>Сегодня на участках</h2><dl>'+areas+'</dl><a href="#coverage">Покрытие по дням '+icon("arrow")+'</a></div></section>';
+}
 function dashboard(ctx) {
  const {day,p,idx,pay,product,inventory}=ctx;
  const staff=db.people.filter(s=>s.state==="Работает");
@@ -180,10 +221,12 @@ function dashboard(ctx) {
  const bought=inventory.items.filter(s=>s.reorder>0);
  const cost=bought.reduce((n,r)=>n+(r.cost??0),0);
  const cov=coverage(db,monthCalendar(ctx));
- return heading("Оперативка ПФЦ","Смены, деньги, объём работ и состояние запасов за один взгляд.",links([["month","Внести смены"],["volume","Записать объём"]]))+controls("period")+
-  '<section class="hero"><div class="hero-intro"><strong>Склад сегодня</strong><small>'+escape(dayLabel(day))+' · Москва</small></div>'+[
-   ["Начислено за период",money(pay.amount),""],["Фактически отработано",decimal(pay.minutes/60)+" ч",""],["Позиций к закупке",decimal(bought.length,0),bought.length?"danger":""]
-  ].map(([label,v,look])=>'<div class="metric '+look+'"><small>'+escape(label)+'</small><b>'+escape(v)+'</b></div>').join("")+'</section>'+
+ return heading("Оперативка ПФЦ","Смены, фонд оплаты труда и состояние склада.",links([["month","Внести смены"]])+button("Записать объём","add",{set:"volume",look:"primary"}))+
+  staffingOverview(day,idx)+
+  '<div class="dashboard-period"><h2>Сводка за период</h2>'+controls("period")+'</div>'+
+  '<div class="overview-metrics">'+[
+   ["Начислено за период",money(pay.amount),"pay","pay"],["Фактически отработано",decimal(pay.minutes/60)+" ч","month","clock"],["Позиций к закупке",decimal(bought.length,0),"purchases","purchases"]
+  ].map(([label,v,link,key])=>'<a class="metric" href="#'+link+'"><span class="metric-icon '+key+'">'+icon(key)+'</span><small>'+escape(label)+'</small><b>'+escape(v)+'</b>'+icon("arrow")+'</a>').join("")+'</div>'+
   '<div class="panels">'+
   panel("Сотрудники и графики",[
     ["Действующие сотрудники",staff.length],["На подработке",staff.filter(s=>s.cycle==="Подработка").length],["Часы запланированных смен",decimal(planned.reduce((n,s)=>n+(s.minutes??0),0)/60)],
@@ -208,8 +251,24 @@ const weekend=day=>[0,6].includes(new Date(day+"T00:00:00Z").getUTCDay());
 const dayActions=(action,code,day,id="")=>' data-action="'+action+'" data-person="'+escape(code)+'" data-day="'+escape(day)+'"'+(id?' data-id="'+escape(id)+'"':"");
 const statusClass=status=>status==="Отработана"?"good":status==="План"?"warn":"";
 const workTime=r=>r.start&&r.end?r.start+"–"+r.end+(r.end<r.start?" (+1 день)":""):"";
+function dayCalendar(cal,entries,date){
+ const index=cal.dates.indexOf(date);
+ const step=(direction,label,disabled)=>'<button type="button" class="button icon-button" data-action="day-step" data-step="'+direction+'" aria-label="'+label+'"'+(disabled?" disabled":"")+'>'+icon(direction<0?"left":"right")+'</button>';
+ const rows=cal.rows.map(({person,marks})=>{
+  const records=entries.get(JSON.stringify([person.code,date]))??[];
+  const mark=marks[index]||(records.some(r=>r.issue||r.replacementIssue)?"!":"");
+  const actualTimes=records.filter(r=>r.counted).map(workTime).filter(Boolean);
+  const detail=[calendarMarks[mark]?.[1]??"Нет записи",...actualTimes].join(" · ");
+  return '<li><button type="button"'+dayActions("calendar-day",person.code,date)+'><span class="day-person"><strong>'+escape(person.name)+'</strong><small>'+escape([person.code,person.area].filter(Boolean).join(" · "))+'</small></span><span class="day-detail">'+markup(mark)+'<span>'+escape(detail)+'</span></span>'+icon("right")+'</button></li>';
+ }).join("");
+ return '<div class="day-calendar no-print"><div class="day-picker">'+step(-1,"Предыдущий день",index===0)+
+  '<label class="sr-only" for="calendar-date">День графика</label><input id="calendar-date" type="date" min="'+cal.dates[0]+'" max="'+cal.dates.at(-1)+'" value="'+date+'">'+step(1,"Следующий день",index===cal.dates.length-1)+'</div>'+
+  (rows?'<ul class="day-list">'+rows+'</ul>':'<div class="tablebox empty">Добавьте сотрудника, чтобы внести первую смену. <a class="plain-link" href="#people">Открыть сотрудников</a></div>')+'</div>';
+}
 function monthPage(ctx) {
  const cal=monthCalendar(ctx,true), entries=new Map();
+ const dayMode=calendarMode==="day";
+ if(!cal.dates.includes(calendarDay))calendarDay=cal.dates.includes(ctx.day)?ctx.day:cal.dates[0];
  for(const s of ctx.idx.rows){
    if(!inPeriod(s.day,cal.dates[0],cal.dates.at(-1)))continue;
    const k=JSON.stringify([s.person,s.day]),group=entries.get(k)??[];
@@ -229,9 +288,11 @@ function monthPage(ctx) {
    }).join("");
    return '<tr><td class="calendar-id">'+escape(person.code)+'</td><th scope="row" class="person-cell">'+escape(person.name)+'</th><td class="calendar-cycle">'+escape(person.cycle)+'</td><td class="calendar-total">'+marks.filter(m=>onsiteMarks.has(m)).length+'</td>'+cells+'</tr>';
  }).join("");
- return heading("График на месяц","Нажмите день сотрудника, чтобы отметить смену или отсутствие.",button("Печать недели","week-print-open")+button("Печать месяца","print"))+controls("month")+
+ const modes='<div class="calendar-modes no-print" role="group" aria-label="Вид графика">'+[["month","Месяц"],["day","День"]].map(([mode,label])=>'<button type="button" data-action="calendar-view" data-mode="'+mode+'" aria-pressed="'+(mode===calendarMode)+'">'+escape(label)+'</button>').join("")+'</div>';
+ return heading("График на месяц","Откройте день сотрудника, чтобы отметить смену или отсутствие.",button("Печать недели","week-print-open")+button("Печать месяца","print"))+'<div class="calendar-toolbar">'+controls("month")+modes+'</div>'+
   '<ul class="calendar-legend" aria-label="Обозначения графика">'+Object.entries(calendarMarks).map(([m,[,label]])=>'<li>'+markup(m)+escape(label)+'</li>').join("")+'</ul>'+
-  (cal.rows.length?'<div class="tablebox calendar" tabindex="0" aria-label="График сотрудников по дням"><table><thead><tr><th scope="col" class="calendar-id">ID</th><th scope="col" class="person-cell">ФИО</th><th scope="col" class="calendar-cycle">Цикл</th><th scope="col" class="calendar-total" title="Выходы на ПФЦ">Выходов</th>'+dayHeads+'</tr></thead><tbody>'+body+'</tbody><tfoot><tr><td></td><th scope="row" class="person-cell">На ПФЦ</th><td></td><td></td>'+heads+'</tr></tfoot></table></div>':'<div class="tablebox empty">Добавьте сотрудника, чтобы внести первую смену. <a class="plain-link" href="#people">Открыть сотрудников</a></div>');
+  (dayMode?dayCalendar(cal,entries,calendarDay):"")+'<div class="month-grid'+(dayMode?" print-grid":"")+'">'+
+  (cal.rows.length?'<div class="tablebox calendar" tabindex="0" aria-label="График сотрудников по дням"><table><thead><tr><th scope="col" class="calendar-id">ID</th><th scope="col" class="person-cell">ФИО</th><th scope="col" class="calendar-cycle">Цикл</th><th scope="col" class="calendar-total" title="Выходы на ПФЦ">Выходов</th>'+dayHeads+'</tr></thead><tbody>'+body+'</tbody><tfoot><tr><td></td><th scope="row" class="person-cell">На ПФЦ</th><td></td><td></td>'+heads+'</tr></tfoot></table></div>':'<div class="tablebox empty">Добавьте сотрудника, чтобы внести первую смену. <a class="plain-link" href="#people">Открыть сотрудников</a></div>')+'</div>';
 }
 function weekReport(week) {
  const cal=calendar(db,resolveShifts(db),week,7);
@@ -334,7 +395,7 @@ function settingsPage() {
  const profileFields=[field("url","Адрес проекта Supabase","url",[],required),field("key","Публичный ключ","text",[],required),field("workspace","UUID рабочей базы","text",[],required)];
  const loginFields=[field("email","Рабочая почта","email",[],required),field("password","Пароль","password",[],required)];
  return heading("Настройки и данные","Минимум сотрудников, импорт из Google Таблиц и резервные копии.")+
- '<div class="panels"><section class="panel staff"><div class="panel-heading"><h2>Минимум персонала</h2></div><div class="settings-body"><form data-minimum>'+
+ '<div class="panels"><section class="panel install-panel"><div class="panel-heading"><h2>'+icon("install")+'Веб-приложение</h2></div><div class="settings-body"><p>Добавьте ПФЦ на главный экран, чтобы открывать его отдельным приложением.</p>'+button("Как установить","install-app",{look:"primary"})+'</div></section><section class="panel staff"><div class="panel-heading"><h2>Минимум персонала</h2></div><div class="settings-body"><form data-minimum>'+
  min.map(([f,v])=>fieldControl(f,v,"min")).join("")+'<h3>Часов в полном рабочем дне</h3>'+
  full.map(([f,v])=>fieldControl(f,v,"min")).join("")+'<button class="button primary" type="submit">Сохранить</button></form></div></section>'+
  '<section class="panel ops"><div class="panel-heading"><h2>Перенос и резервные копии</h2></div><div class="settings-body"><p>Скачайте всю Google-таблицу в формате Excel (.xlsx) и выберите её здесь. Переносятся исходные записи, отчёты пересчитываются.</p><div class="actions">'+button("Импорт Excel / JSON","import")+button("Скачать копию JSON","backup")+'</div></div></section>'+
@@ -347,7 +408,12 @@ function render(){
  if(!labels[route])route="home";
  $("#crumb").textContent=labels[route];
  setStatus(connection?"Общая база":"На этом устройстве");
- $("#nav").innerHTML=groups.map(([label,nav])=>(label?'<div class="group">'+escape(label)+'</div>':"")+nav.map(([key,title,color])=>'<a class="navlink" href="#'+key+'"'+(key===route?' aria-current="page"':'')+'><span class="navmark '+color+'" aria-hidden="true"></span>'+escape(title)+'</a>').join("")).join("");
+ const navigation=groups.map(([label,nav])=>(label?'<div class="group">'+escape(label)+'</div>':"")+nav.map(([key,title,color])=>navLink(key,title,color)).join("")).join("")+'<div class="nav-settings">'+navLink("settings",labels.settings)+'</div>';
+ $("#nav").innerHTML=navigation;
+ $("#all-nav").innerHTML=navigation+'<button type="button" class="button install-link" data-action="install-app">'+icon("install")+'Установить приложение</button>';
+ const mobileRoute=mobileRoots[route]??route;
+ $("#mobile-links").innerHTML=mobilePages.map(([key,label])=>'<a href="#'+key+'" class="mobile-tab'+(key===mobileRoute?' is-active':'')+'"'+(key===route?' aria-current="page"':'')+'>'+icon(key)+'<span>'+escape(label)+'</span></a>').join("");
+ $("#menu").setAttribute("data-current",String(!mobilePages.some(([key])=>key===mobileRoute)));
  const ctx=calc();
  const calendarScroll=route==="month"?$("#main .calendar")?.scrollLeft:0;
  $("#main").innerHTML=pages[route]?pages[route](ctx):register(route,ctx);
@@ -358,6 +424,11 @@ function openDialog(html){
  dialog.innerHTML=html;
  if(!dialog.open)dialog.showModal();
  return dialog;
+}
+function installHelp(){
+ openDialog('<div class="sheet-inner"><div class="dialog-top"><h2 id="editor-title">Установить ПФЦ</h2>'+button("Закрыть","close")+'</div>'+
+  '<div class="install-instructions"><div><h3>iPhone и iPad</h3><p>Откройте сайт в Safari. Нажмите «Поделиться» → «На экран Домой». Если есть переключатель «Открывать как веб-приложение», включите его и нажмите «Добавить».</p></div>'+
+  '<div><h3>Android</h3><p>Откройте меню Chrome и выберите «Установить приложение» или «Добавить на главный экран».</p></div></div></div>');
 }
 function updateDayFields(form){
  const status=form.elements.namedItem("status").value;
@@ -443,6 +514,22 @@ document.addEventListener("click",async event=>{
    case "calendar-day":
    case "calendar-pick":dayEditor(b.dataset.day,b.dataset.person,id);break;
    case "calendar-add":dayEditor(b.dataset.day,b.dataset.person,"",true);break;
+   case "calendar-view":
+     calendarMode=b.dataset.mode;render();
+     $('[data-mode="'+calendarMode+'"]')?.focus();break;
+   case "day-step":{
+     calendarDay=daysAfter(calendarDay,Number(b.dataset.step));render();
+     const next=$('[data-step="'+b.dataset.step+'"]');
+     (next?.disabled?$("#calendar-date"):next)?.focus();break;
+   }
+   case "close-sections":$("#sections").close();break;
+   case "install-app":{
+     if($("#sections").open)$("#sections").close();
+     if(installPrompt){const prompt=installPrompt;installPrompt=null;await prompt.prompt();}
+     else installHelp();
+     break;
+   }
+   case "refresh-app":location.reload();break;
    case "week-print-open":weekPrintDialog();break;
    case "close":$("#editor").close();break;
    case "print":document.body.classList.remove("print-week");print();break;
@@ -509,6 +596,9 @@ document.addEventListener("submit",async event=>{
  if(await save({...db,[set]:items}))$("#editor").close();else submit.disabled=false;
 });
 document.addEventListener("change",event=>{
+ if(event.target.id==="calendar-date"&&event.target.validity.valid&&validDay(event.target.value)){
+   calendarDay=event.target.value;render();$("#calendar-date")?.focus();return;
+ }
  const form=event.target.closest("[data-calendar-day]");
  if(form&&event.target.name==="status")updateDayFields(form);
 });
@@ -523,11 +613,28 @@ $("#import-file").addEventListener("change",async event=>{
    await save(loaded.db,"Импортировано записей: "+count);
  }catch(error){notify(error instanceof SyntaxError?"Повреждён файл JSON.":error.message);}
 });
+$("#menu").innerHTML=icon("more")+"<span>Ещё</span>";
 $("#menu").addEventListener("click",()=>{
- const opened=$(".sidebar").classList.toggle("open");$("#menu").setAttribute("aria-expanded",String(opened));
+ $("#sections").showModal();$("#menu").setAttribute("aria-expanded","true");
+});
+$("#sections").addEventListener("close",()=>$("#menu").setAttribute("aria-expanded","false"));
+$("#all-nav").addEventListener("click",event=>{
+ if(event.target.closest("a")&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey)$("#sections").close();
 });
 window.addEventListener("hashchange",()=>{
- route=routeFromHash();search="";$(".sidebar").classList.remove("open");$("#menu").setAttribute("aria-expanded","false");render();window.scrollTo(0,0);
+ const next=routeFromHash();
+ if(next==="main"){ $("#main").focus();return; }
+ route=next;search="";render();window.scrollTo(0,0);
 });
 window.addEventListener("afterprint",()=>document.body.classList.remove("print-week"));
+window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
+const serviceWorker=globalThis.navigator?.serviceWorker;
+if(serviceWorker){
+ let wasControlled=Boolean(serviceWorker.controller);
+ serviceWorker.addEventListener("controllerchange",()=>{
+   if(wasControlled)$("#update-notice").hidden=false;
+   wasControlled=true;
+ });
+ serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(error=>console.warn("ПФЦ: не удалось включить автономный запуск",error));
+}
 render();

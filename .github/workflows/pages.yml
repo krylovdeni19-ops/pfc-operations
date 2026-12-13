@@ -29,7 +29,10 @@ jobs:
       - name: Prepare site files
         run: |
           mkdir site
-          cp index.html style.css app.mjs model.mjs import.mjs sync.mjs .nojekyll site/
+          cp index.html style.css app.mjs model.mjs import.mjs sync.mjs manifest.webmanifest sw.js .nojekyll site/
+          cp -r icons site/
+          revision=$(git rev-parse --short HEAD)
+          sed -i "s/cachePrefix + \"local\"/cachePrefix + \"$revision\"/" site/sw.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
