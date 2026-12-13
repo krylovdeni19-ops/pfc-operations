@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import {newData,today} from "../model.mjs";
 import {openConnection} from "../sync.mjs";
 
-test("месячный календарь открывает смену по ячейке и сохраняет старые ссылки",async()=>{
+test("календарь и закрытие дня используют общие журналы смен, объёма и ФОТ",async()=>{
   const mock=new Map(), listeners=new Map(), events=new Map();
   const node=selector=>{
-    if(!mock.has(selector))mock.set(selector,{innerHTML:"",textContent:"",open:false,showModal(){this.open=true;},querySelector:()=>node("form"),classList:{add(){},remove(){},toggle(){return false;}},setAttribute(){},addEventListener(){}});
+    if(!mock.has(selector))mock.set(selector,{innerHTML:"",textContent:"",open:false,showModal(){this.open=true;},querySelector:()=>node("form"),classList:{add(){},remove(){},toggle(){return false;}},setAttribute(){},addEventListener(){},focus(){}});
     return mock.get(selector);
   };
   const db=newData(false),day=today();
@@ -16,16 +16,20 @@ test("месячный календарь открывает смену по я�
     return makeFields.get(name);
   }};
   db.people=[{id:"p",code:"A",name:"Тестовый сотрудник",area:"Приемка",state:"Работает",cycle:"2/2",anchor:day,start:"08:00",end:"20:00",break:40},
-    {id:"p2",code:"B",name:"Подработка без смен",area:"Приемка",state:"Работает",cycle:"Подработка",start:"22:00",end:"05:00",break:30}];
+    {id:"p2",code:"B",name:"Подработка без смен",area:"Приемка",state:"Работает",cycle:"Подработка",start:"22:00",end:"05:00",break:30},
+    {id:"p3",code:"C",name:"Выход по циклу",area:"Приемка",state:"Работает",cycle:"2/2",anchor:day,start:"09:00",end:"17:00",break:30}];
   db.rates=[{id:"r",person:"A",since:day,amount:250}];
   db.shifts=[{id:"s",person:"A",day,status:"Отработана",start:"09:00",end:"21:00",break:60},{id:"plan",person:"A",day,status:"План",break:0}];
-  db.volume=[{id:"v",day,area:"Приемка",qty:2000}];
+  db.volume=[{id:"v",day,area:"Приемка",qty:2000,note:"Сохранить примечание",hours:11}];
+  let saved=db;
   const descriptors=new Map();
   for(const [name,value] of Object.entries({
     document:{querySelector:node,addEventListener:(name,fn)=>events.set(name,fn)},
     window:{addEventListener:(name,fn)=>listeners.set(name,fn),scrollTo(){}},
     location:{hash:"#home"},
-    localStorage:{getItem:k=>k==="pfc-operations-v1"?JSON.stringify(db):null}
+    localStorage:{getItem:k=>k==="pfc-operations-v1"?JSON.stringify(saved):null,setItem:(k,value)=>{saved=JSON.parse(value);}},
+    FormData:class {constructor(form){return Object.entries(form.values);}},
+    setTimeout:()=>0
   })){
     descriptors.set(name,Object.getOwnPropertyDescriptor(globalThis,name));
     Object.defineProperty(globalThis,name,{value,configurable:true});
@@ -35,7 +39,7 @@ test("месячный календарь открывает смену по я�
     assert.match(node("#main").innerHTML,/Число сотрудников по дням/);
     assert.match(node("#mobile-links").innerHTML,/href="#month"/);
     assert.match(node("#all-nav").innerHTML,/href="#settings"/);
-    const pages=["home","people","month","coverage","materials","moves","purchases","equipment","pay","rates","volume","output","plans","reports","tasks","checks","settings"];
+    const pages=["home","people","month","day-close","coverage","materials","moves","purchases","equipment","pay","rates","volume","output","plans","reports","tasks","checks","settings"];
     for(const id of pages){
       globalThis.location.hash="#"+id;
       listeners.get("hashchange")();
@@ -75,6 +79,27 @@ test("месячный календарь открывает смену по я�
     assert.match(node("#main").innerHTML,/class="month-grid print-grid"/);
     await click("week-print-open");
     assert.match(node("#editor").innerHTML,/Печать \/ PDF/);
+    globalThis.location.hash="#day-close";listeners.get("hashchange")();
+    assert.match(node("#main").innerHTML,/Пересекается с отработанной сменой/);
+    await click("day-close-worked",{day,person:"C"});
+    assert.equal(saved.shifts.filter(s=>s.person==="C"&&s.status==="Отработана").length,1);
+    assert.match(node("#main").innerHTML,/Нет ставки на дату/);
+    await click("day-close-worked",{day,person:"C"});
+    assert.equal(saved.shifts.filter(s=>s.person==="C").length,1);
+    const values={qty1:"5000",people1:"2"};
+    const volumeForm={
+      dataset:{day},values,matches:()=>true,hasAttribute:name=>name==="data-close-volume",
+      querySelector:node,querySelectorAll:()=>[]
+    };
+    const area={
+      form:volumeForm,dataset:{volumeArea:"1"},
+      querySelector:selector=>({value:values[selector.includes("qty")?"qty1":"people1"]})
+    };
+    events.get("input")({target:{closest:()=>area}});
+    await events.get("submit")({target:volumeForm,preventDefault(){}});
+    assert.deepEqual(saved.volume,[{id:"v",day,area:"Приемка",qty:"5000",people:"2",hours:11,note:"Сохранить примечание"}]);
+    globalThis.location.hash="#output";listeners.get("hashchange")();
+    assert.match(node("#main").innerHTML,/2\s500/);
   }finally{
     for(const [name,descriptor] of descriptors)if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];
   }

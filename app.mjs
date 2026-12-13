@@ -10,6 +10,8 @@ try{const local=fromStorage(STORAGE,null);db=local?normalize(local):newData();}c
 let search="",toastTimer,connection=null,sharedRevision=null;
 let calendarMode="month", calendarDay="", installPrompt;
 let staffingInput={area:AREAS[1],qty:"",shiftHours:"",extraHours:""};
+let closeDate="", closingSave=false;
+const volumeDrafts=new Map();
 let profile=fromStorage(CONNECTION,null);
 const routeFromHash=()=>["#shifts","#week"].includes(location.hash)?"month":location.hash.slice(1)||"home";
 let route = routeFromHash();
@@ -73,7 +75,7 @@ const config={
 };
 const groups=[
  ["",[["home","Обзор",""]]],
- ["Сотрудники и графики",[["month","График на месяц","staff"],["people","Сотрудники","staff"],["coverage","Покрытие","staff"]]],
+ ["Сотрудники и графики",[["day-close","Закрыть день","staff"],["month","График на месяц","staff"],["people","Сотрудники","staff"],["coverage","Покрытие","staff"]]],
  ["Склад и техника",[["materials","Расходники","stock"],["moves","Движение расходников","stock"],["purchases","К закупке","stock"],["equipment","Оборудование","stock"]]],
  ["Оплата",[["pay","ФОТ","pay"],["rates","Ставки","pay"]]],
  ["Объём и выработка",[["volume","Объём работ","ops"],["output","Выработка","ops"],["plans","План на 7 дней","ops"],["reports","Сводные","ops"]]],
@@ -97,6 +99,7 @@ const iconPaths={
  plans:"M8 5H5v16h14V5h-3M8 3h8v4H8z M8 12h8m-8 4h6",
  reports:"M5 3h10l4 4v14H5z M14 3v5h5m-10 4h6m-6 4h6",
  tasks:"M4 5h16v15H4z m4 8 3 3 5-6",
+ "day-close":"M8 5H5v16h14V5h-3M8 3h8v4H8z m1 8 2 2 4-4",
  checks:"m12 3 9 4v5c0 4-4 7-9 9-5-2-9-5-9-9V7l9-4Zm0 5v5m0 3h.01",
  settings:"M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm-1-5h2l1 3 2 1 3-1 2 3-2 2v2l2 2-2 3-3-1-2 1-1 3h-2l-1-3-2-1-3 1-2-3 2-2v-2L3 9l2-3 3 1 2-1 1-3Z",
  more:"M5 12h.01m7 0h.01m7 0h.01",
@@ -222,7 +225,7 @@ function dashboard(ctx) {
  const bought=inventory.items.filter(s=>s.reorder>0);
  const cost=bought.reduce((n,r)=>n+(r.cost??0),0);
  const cov=coverage(db,monthCalendar(ctx));
- return heading("Оперативка ПФЦ","Смены, фонд оплаты труда и состояние склада.",links([["month","Внести смены"]])+button("Записать объём","add",{set:"volume",look:"primary"}))+
+ return heading("Оперативка ПФЦ","Смены, фонд оплаты труда и состояние склада.",links([["month","Внести смены"]])+button("Записать объём","add",{set:"volume"})+'<a class="button primary" href="#day-close">'+icon("day-close")+'Закрыть день</a>')+
   staffingOverview(day,idx)+
   '<div class="dashboard-period"><h2>Сводка за период</h2>'+controls("period")+'</div>'+
   '<div class="overview-metrics">'+[
@@ -314,6 +317,76 @@ function coveragePage(ctx) {
  const description=hasMinimum?"Людей на ПФЦ по дням. Красным отмечены участки ниже минимума.":"Людей на ПФЦ по дням. Задайте минимум, чтобы видеть нехватку.";
  return '<section class="coverage">'+heading("Покрытие по участкам",description,links([["settings","Минимум по участкам"]]))+controls("month")+
   '<div class="tablebox"><table><thead><tr><th scope="col">Дата</th>'+headers+(hasMinimum?'<th scope="col">Не хватает</th>':"")+'</tr></thead><tbody>'+rows+'</tbody></table></div></section>';
+}
+function closingShifts(idx,day){
+ const entered=idx.rows.filter(s=>s.day===day);
+ const recorded=new Set(entered.map(s=>s.person));
+ const inferred=calendar(db,idx,day,1).entries.filter(s=>s.inferred&&!recorded.has(s.person));
+ return [...entered,...inferred].sort((a,b)=>a.name.localeCompare(b.name,"ru")||(a.start||"").localeCompare(b.start||""));
+}
+function overlapsWorked(shift){
+ const length=minutesBetween(shift.start,shift.end,0);
+ if(length==null)return false;
+ const start=Date.parse(shift.day+"T"+shift.start+":00Z"),end=start+length*60000;
+ return db.shifts.some(s=>{
+  if(s.person!==shift.person||s.id===shift.id||s.status!=="Отработана")return false;
+  const otherLength=minutesBetween(s.start,s.end,0);
+  if(otherLength==null)return false;
+  const otherStart=Date.parse(s.day+"T"+s.start+":00Z");
+  return start<otherStart+otherLength*60000&&otherStart<end;
+ });
+}
+function closingShiftList(shifts,day){
+ return shifts.length?'<ul class="closing-list">'+shifts.map(s=>{
+  const person=db.people.find(p=>p.code===s.person);
+  const pending=s.inferred||s.effective==="План"||(s.status==="План"&&s.issue);
+  const draft=pending&&person?shiftDraft(day,person,s.inferred?null:s):s;
+  const overlap=pending&&overlapsWorked(draft);
+  const status=s.inferred?"По циклу":s.effective||s.status;
+  const detail=[s.area,workTime(draft),s.remote?"Удалённо":"",s.replaces?"Замена":"",s.issue,overlap?"Пересекается с отработанной сменой":""].filter(Boolean).join(" · ");
+  const canConfirm=pending&&person&&!overlap&&(!s.issue||s.issue==="Проверьте время и перерыв")&&
+   AREAS.includes(s.area)&&minutesBetween(draft.start,draft.end,draft.break)!=null;
+  const edit=person?'<button type="button" class="button"'+dayActions(s.inferred?"calendar-day":"calendar-pick",s.person,day,s.id)+'>'+(
+   pending&&!canConfirm?"Указать время / статус":"Изменить")+'</button>':button("Открыть запись","edit-full",{set:"shifts",id:s.id});
+  const confirm=canConfirm?'<button type="button" class="button primary"'+dayActions("day-close-worked",s.person,day,s.id)+' aria-label="Подтвердить выход: '+escape(s.name)+'">Подтвердить выход</button>':"";
+  return '<li><div class="closing-person"><strong>'+escape(s.name)+'</strong><span class="closing-id">'+escape(s.person)+'</span>'+badge(status,pending?"warn":statusClass(status))+'</div>'+
+   '<p>'+escape(detail||"Участок и время не указаны")+'</p><div class="actions">'+edit+confirm+'</div></li>';
+ }).join("")+'</ul>':'<p class="support">За этот день выходов по графику и записанных смен пока нет.</p>';
+}
+const closingHeadcount=(idx,day,area)=>new Set(idx.rows.filter(s=>s.day===day&&s.area===area&&s.payMinutes!=null).map(s=>s.person)).size;
+function closingVolumes(day,ctx){
+ const drafts=volumeDrafts.get(day);
+ const areas=AREAS.map((area,i)=>{
+  const entries=ctx.product.rows.filter(v=>v.day===day&&v.area===area);
+  const [existing]=entries;
+  const qty=drafts?.get(i)?.qty??(Number.isFinite(existing?.qty)?existing.qty:"");
+  const people=drafts?.get(i)?.people??existing?.people??"";
+  const headcount=existing?.headcount??closingHeadcount(ctx.idx,day,area);
+  const fields=entries.length>1?'<p class="support">За день есть несколько записей. <a class="plain-link" href="#volume">Проверить журнал объёма</a></p>':
+   '<div class="closing-volume-fields">'+fieldControl(field("people"+i,"Людей","number",[],{min:1,step:1}),people,"close-volume")+
+   fieldControl(numberField("qty"+i,"Объём, "+unitFor(area)),qty,"close-volume")+'</div>'+
+   (existing?.issues?'<p class="support">'+escape(existing.issues)+'</p>':"")+
+   (headcount>0?'<p class="support">Отработали по сменам: '+headcount+'</p>':"");
+  return '<fieldset class="closing-area" data-volume-area="'+i+'"><legend>'+escape(area)+'</legend>'+fields+'</fieldset>';
+ }).join("");
+ return '<form data-close-volume data-day="'+day+'">'+areas+'<p class="error-box" role="alert"></p>'+
+  '<button class="button primary" type="submit">Сохранить объём</button></form>';
+}
+function dayClosePage(ctx){
+ const day=closeDate||ctx.day;
+ const shifts=closingShifts(ctx.idx,day);
+ const pay=payroll(ctx.idx,day,day);
+ const warnings=pay.rows.filter(s=>s.payIssue);
+ const payList=warnings.length?'<ul class="closing-pay-list">'+warnings.map(s=>'<li><div><strong>'+escape(s.name)+'</strong> <span class="closing-id">'+escape(s.person)+'</span><p>'+escape(s.payIssue)+'</p></div>'+
+  (s.issue?button("Проверить смену","edit",{set:"shifts",id:s.id}):'<a class="button" href="#rates">Ставки</a>')+'</li>').join("")+'</ul>':
+  '<p class="support">'+(pay.rows.length?"Все отмеченные отработанные смены рассчитаны.":"За этот день пока нет отмеченных отработанных смен.")+'</p>';
+ const picker='<form class="controlbar closing-date" data-close-date><div class="field"><label for="close-date">Рабочий день</label><input id="close-date" name="day" type="date" value="'+day+'" max="'+ctx.day+'" required></div><button type="submit" class="button">Показать день</button></form>';
+ const add=db.people.length?'<form class="controlbar closing-add" data-close-add data-day="'+day+'">'+fieldControl(who("person","Сотрудник для внепланового выхода",true),"","close-add")+
+  '<button type="submit" class="button">Добавить смену</button></form>':'<a class="plain-link" href="#people">Добавить сотрудника</a>';
+ return heading("Закрыть день","Подтвердите фактические смены, сохраните объём команды и проверьте начисление.")+picker+
+  '<div class="closing-layout"><section class="panel closing-panel closing-shifts"><h2 tabindex="-1" id="closing-shifts-title">'+icon("clock")+'Фактические смены</h2><p class="support">Подтвердите выход, если время совпало. Для опоздания, подработки или отсутствия откройте смену.</p>'+closingShiftList(shifts,day)+add+'</section>'+
+  '<section class="panel closing-panel closing-volume"><h2>'+icon("volume")+'Объём по участкам</h2><p class="support">Укажите суммарный объём за день. Людей можно посчитать вручную или оставить поле пустым, чтобы взять число из отработанных смен.</p>'+closingVolumes(day,ctx)+'</section>'+
+  '<section class="panel closing-panel closing-pay"><h2>'+icon("pay")+'Проверка ФОТ</h2><div class="closing-pay-total"><span>Начислено за день</span><strong>'+escape(money(pay.amount))+'</strong></div>'+payList+'<a class="plain-link" href="#pay">Открыть весь ФОТ</a></section></div>';
 }
 function payPage(ctx) {
  const p=ctx.pay;
@@ -439,7 +512,7 @@ function settingsPage() {
  '<p>Подключена общая база. Записи открываются после входа.</p>'+button("Обновить из базы","reload-shared")+button("Выйти","disconnect"):
  '<p>Сейчас записи доступны на этом устройстве. После настройки общей базы войдите рабочей учётной записью.</p><form data-connect>'+profileFields.map(f=>fieldControl(f,profile?.[f.key],"shared")).join("")+loginFields.map(f=>fieldControl(f,"","shared")).join("")+'<button class="button primary" type="submit">Подключиться</button></form>')+'</div></section></div>';
 }
-const pages={home:dashboard,month:monthPage,coverage:coveragePage,pay:payPage,purchases:purchasesPage,output:outputPage,plans:plansPage,reports:reportsPage,checks:checkPage,settings:settingsPage};
+const pages={home:dashboard,month:monthPage,"day-close":dayClosePage,coverage:coveragePage,pay:payPage,purchases:purchasesPage,output:outputPage,plans:plansPage,reports:reportsPage,checks:checkPage,settings:settingsPage};
 function render(){
  if(!labels[route])route="home";
  $("#crumb").textContent=labels[route];
@@ -476,15 +549,19 @@ function updateDayFields(form){
    if(name==="start"||name==="end")input.required=status==="Отработана";
  }
 }
-function dayEditor(day,code,id="",addNew=false){
+function shiftDraft(day,person,existing){
+ return {...config.shifts.defaults,...existing,day,person:person.code,
+  start:existing?.start||person.start||"",end:existing?.end||person.end||"",
+  break:existing?.break===0?"0":text(existing?.break)||((!existing?.start||!existing?.end)&&person.start&&person.end?person.break??"":"")};
+}
+function dayEditor(day,code,id="",addNew=false,status=""){
  const person=db.people.find(p=>p.code===code);
  if(!person||!validDay(day))return;
  const records=db.shifts.filter(s=>s.day===day&&s.person===code).sort((a,b)=>(a.start||"99").localeCompare(b.start||"99"));
  const existing=addNew?null:records.find(s=>s.id===id)??records[0];
  const useTemplate=!existing?.start||!existing?.end;
- const row={...config.shifts.defaults,...existing,day,person:code,
-  start:existing?.start||person.start||"",end:existing?.end||person.end||"",
-  break:existing?.break===0?"0":text(existing?.break)||(useTemplate&&person.start&&person.end?person.break??"":"")};
+ const row=shiftDraft(day,person,existing);
+ if(addNew&&status)row.status=status;
  const templateHint=useTemplate&&(person.start||person.end)?"Пустые поля времени заполняются из карточки сотрудника. Их можно изменить для этого дня.":
   useTemplate?"Обычное время можно задать в карточке сотрудника.":"";
  const actions=records.map(s=>{
@@ -536,13 +613,62 @@ function recordError(set,row,existingId){
  if(set==="people"&&["2/2","3/3","4/4","5/2"].includes(row.cycle)&&!row.anchor)return "Укажите первый рабочий день цикла.";
  return "";
 }
+async function confirmDayWork(b){
+ if(closingSave)return;
+ const {day,person:code,id}=b.dataset;
+ if(!validDay(day)||day>now())return;
+ const person=db.people.find(p=>p.code===code);
+ const candidate=closingShifts(resolveShifts(db),day).find(s=>s.person===code&&(id?s.id===id:s.inferred));
+ if(!person||!candidate||candidate.status!=="План"||candidate.effective==="Снята с плана"||
+    (candidate.issue&&candidate.issue!=="Проверьте время и перерыв")||!AREAS.includes(candidate.area))return;
+ const existing=id?db.shifts.find(s=>s.id===id):null;
+ const row={...shiftDraft(day,person,existing),id:id||addId(),status:"Отработана"};
+ const reason=recordError("shifts",row,id);
+ if(reason){notify(reason);return;}
+ if(overlapsWorked(row)){notify("Время пересекается с отмеченной отработанной сменой.");return;}
+ const items=id?db.shifts.map(s=>s.id===id?row:s):[...db.shifts,row];
+ closingSave=true;b.disabled=true;
+ try{
+  if(await save({...db,shifts:items},"Выход подтверждён")&&route==="day-close")$("#closing-shifts-title")?.focus({preventScroll:true});
+ }finally{closingSave=false;b.disabled=false;}
+}
+async function saveClosingVolumes(form,data){
+ if(closingSave)return;
+ const day=form.dataset.day;
+ if(!validDay(day)||day>now())return;
+ const error=form.querySelector(".error-box");
+ const drafts=volumeDrafts.get(day);
+ if(!drafts?.size){error.textContent="Изменений в объёме нет.";return;}
+ const idx=resolveShifts(db);
+ const rows=[...db.volume];
+ for(const [i] of drafts){
+  const area=AREAS[i],qty=text(data["qty"+i]),people=text(data["people"+i]);
+  const matches=db.volume.filter(v=>v.day===day&&v.area===area);
+  if(matches.length>1){error.textContent=area+": проверьте дубли в журнале объёма.";return;}
+  const [existing]=matches;
+  if(!qty&&!people&&!existing)continue;
+  if(!qty||!Number.isFinite(num(qty))||num(qty)<0){error.textContent=area+": укажите объём (0, если за день ничего не сделано).";return;}
+  if(people?(!Number.isInteger(num(people))||num(people)<1):!closingHeadcount(idx,day,area)){
+   error.textContent=area+": укажите число людей или подтвердите фактические смены.";return;
+  }
+  const row={...existing,id:existing?.id??addId(),day,area,qty,people};
+  if(existing)rows[rows.indexOf(existing)]=row;else rows.push(row);
+ }
+ const submit=form.querySelector('button[type="submit"]');
+ const fields=form.querySelectorAll("fieldset");
+ error.textContent="";closingSave=true;submit.disabled=true;
+ fields.forEach(group=>group.disabled=true);
+ try{
+  if(await save({...db,volume:rows},"Объём за день сохранён"))volumeDrafts.delete(day);
+ }finally{closingSave=false;submit.disabled=false;fields.forEach(group=>group.disabled=false);}
+}
 function download(){
  const url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download="PFC-"+now()+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 document.addEventListener("click",async event=>{
  const b=event.target.closest("[data-action]");
- if(!b)return;
+ if(!b||(route==="day-close"&&closingSave))return;
  const set=b.dataset.set,id=b.dataset.id;
  switch(b.dataset.action){
    case "add":{
@@ -557,6 +683,7 @@ document.addEventListener("click",async event=>{
    case "calendar-day":
    case "calendar-pick":dayEditor(b.dataset.day,b.dataset.person,id);break;
    case "calendar-add":dayEditor(b.dataset.day,b.dataset.person,"",true);break;
+   case "day-close-worked":await confirmDayWork(b);break;
    case "calendar-view":
      calendarMode=b.dataset.mode;render();
      $('[data-mode="'+calendarMode+'"]')?.focus();break;
@@ -595,9 +722,18 @@ document.addEventListener("click",async event=>{
 });
 document.addEventListener("submit",async event=>{
  const form=event.target;
- if(!form.matches("[data-settings],[data-minimum],[data-search],[data-editor],[data-connect],[data-week-print],[data-staffing]"))return;
+ if(!form.matches("[data-settings],[data-minimum],[data-search],[data-editor],[data-connect],[data-week-print],[data-staffing],[data-close-date],[data-close-add],[data-close-volume]"))return;
  event.preventDefault();
  const data=Object.fromEntries(new FormData(form));
+ if(form.hasAttribute("data-close-date")){
+   if(validDay(data.day)&&data.day<=now()){closeDate=data.day;render();$("#close-date")?.focus();}
+   return;
+ }
+ if(form.hasAttribute("data-close-add")){
+   if(!closingSave)dayEditor(form.dataset.day,data.person,"",true,"Отработана");
+   return;
+ }
+ if(form.hasAttribute("data-close-volume")){await saveClosingVolumes(form,data);return;}
  if(form.hasAttribute("data-staffing")){
    staffingInput=data;render();$("[data-staffing] button")?.focus();return;
  }
@@ -640,6 +776,13 @@ document.addEventListener("submit",async event=>{
  const items=id?db[set].map(r=>r.id===id?row:r):[...db[set],row];
  const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
  if(await save({...db,[set]:items}))$("#editor").close();else submit.disabled=false;
+});
+document.addEventListener("input",event=>{
+ const group=event.target.closest("[data-volume-area]");
+ if(!group)return;
+ const i=Number(group.dataset.volumeArea),day=group.form.dataset.day;
+ if(!volumeDrafts.has(day))volumeDrafts.set(day,new Map());
+ volumeDrafts.get(day).set(i,{qty:group.querySelector('[name="qty'+i+'"]').value,people:group.querySelector('[name="people'+i+'"]').value});
 });
 document.addEventListener("change",event=>{
  const staffing=event.target.closest("[data-staffing]");
