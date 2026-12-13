@@ -4,6 +4,12 @@ import {openConnection} from "./sync.mjs?v=local";
 
 const $ = s=>document.querySelector(s);
 const STORAGE="pfc-operations-v1", CONNECTION="pfc-connection-v1", SESSION="pfc-session-v1";
+// Supabase's publishable key is public. Workspace policies control record access.
+const PROJECT_PROFILE={
+ url:"https://jgcxqcnehumrvrftagzi.supabase.co",
+ key:"sb_publishable_sZ2ODcoZ4zHQYmpdnsgONA_AYk78BTD",
+ workspace:"21305f13-3b66-456e-9836-1bb5e3f1f9bd"
+};
 const fromStorage=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
 function localData(){
  try{const local=fromStorage(STORAGE,null);return local?normalize(local):newData();}catch{return newData();}
@@ -15,7 +21,7 @@ let calendarMode="month", calendarDay="", installPrompt;
 let staffingInput={area:AREAS[1],qty:"",shiftHours:"",extraHours:""};
 let closeDate="", closingSave=false;
 const volumeDrafts=new Map();
-let profile=fromStorage(CONNECTION,null);
+let profile=fromStorage(CONNECTION,PROJECT_PROFILE);
 let reconnect=Boolean(profile&&fromStorage(SESSION,null));
 const routeFromHash=()=>["#shifts","#week"].includes(location.hash)?"month":location.hash.slice(1)||"home";
 let route = routeFromHash();
@@ -606,7 +612,8 @@ function settingsPage() {
  '<section class="panel task"><div class="panel-heading"><h2>Общая база</h2></div><div class="settings-body">'+(connection?
  '<p>Записи обновляются при возврате в приложение и раз в минуту, пока экран открыт. Редактируемые формы сохраняют введённые данные.</p><div class="actions">'+button("Обновить из базы","reload-shared")+button("Выйти","disconnect")+'</div>':
  '<p>'+(reconnect?'Для сохранения в общей базе подключитесь заново.':'Сейчас записи хранятся на этом устройстве. Войдите в общую базу, чтобы работать с нескольких устройств.')+'</p>'+
- '<form data-connect>'+profileFields.map(f=>fieldControl(f,profile?.[f.key],"shared")).join("")+loginFields.map(f=>fieldControl(f,"","shared")).join("")+
+ '<form data-connect>'+loginFields.map(f=>fieldControl(f,"","shared")).join("")+
+ '<details class="connection-details"><summary>Параметры подключения</summary>'+profileFields.map(f=>fieldControl(f,profile[f.key],"shared")).join("")+'</details>'+
  '<label class="remember-login"><input type="checkbox" name="remember">Запомнить вход на этом устройстве</label><div class="actions">'+
  '<button class="button primary" type="submit"'+(connecting?" disabled":"")+'>Подключиться</button>'+
  (reconnect?button("Открыть локальные данные","disconnect",{disabled:connecting}):"")+'</div></form>')+'</div></section></div>';
