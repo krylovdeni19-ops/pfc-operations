@@ -94,6 +94,7 @@ const groups=[
 ];
 const labels=Object.fromEntries(groups.flatMap(g=>g[1].map(([key,title])=>[key,title])));
 labels.settings="Настройки и данные";
+const pageTones=Object.fromEntries(groups.flatMap(([,items])=>items.map(([id,,tone])=>[id,tone])));
 const iconPaths={
  home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
  month:"M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18m-14 5h3m4 0h3m-10 3h3",
@@ -235,7 +236,7 @@ async function save(next,message="Сохранено") {
 const whoName=code=>db.people.find(p=>p.code===code)?.name||code||"";
 const links=(pages)=>pages.map(([r,s])=>'<a class="button" href="#'+r+'">'+escape(s)+'</a>').join("");
 function heading(title,description="",buttons=""){
- return '<div class="viewhead"><div><h1>'+escape(title)+'</h1>'+(description?'<p>'+escape(description)+'</p>':"")+'</div><div class="actions no-print">'+buttons+'</div></div>';
+ return '<div class="viewhead"><div class="viewhead-intro"><span class="viewhead-icon" aria-hidden="true">'+icon(route)+'</span><div><h1>'+escape(title)+'</h1>'+(description?'<p>'+escape(description)+'</p>':"")+'</div></div><div class="actions no-print">'+buttons+'</div></div>';
 }
 function fieldControl(f,value,context="edit"){
  const id=context+"-"+f.key, current=String(value??"");
@@ -249,7 +250,7 @@ function fieldControl(f,value,context="edit"){
  }else if(f.type==="textarea"){control='<textarea id="'+id+'" name="'+f.key+'"'+ro+'>'+escape(current)+'</textarea>';}
  else{
    const extra=f.type==="number"?' step="'+(f.step??"any")+'"'+(f.min!=null?' min="'+f.min+'"':"")+(f.max!=null?' max="'+f.max+'"':""):"";
-   control='<input id="'+id+'" name="'+f.key+'" type="'+f.type+'" value="'+escape(current)+'"'+ro+extra+(f.readonly?" readonly":"")+'>';
+   control='<input id="'+id+'" name="'+f.key+'" type="'+f.type+'" value="'+escape(current)+'"'+ro+extra+(f.readonly?" readonly":"")+(f.autocomplete?' autocomplete="'+f.autocomplete+'"':"")+'>';
  }
  return '<div class="field'+(f.wide?" wide":"")+'"><label for="'+id+'">'+escape(f.label)+'</label>'+control+'</div>';
 }
@@ -258,19 +259,38 @@ function controls(kind,chosenMonth=monthOf()) {
  const fields=kind==="period"?[[dateField("from","Период с",true),p.from],[dateField("to","По",true),p.to]]:
    kind==="week"?[[dateField("week","Начало недели",true),weekOf()]]:
     [[field("month","Месяц","month",[],required),chosenMonth]];
- return '<form class="controlbar no-print" data-settings="yes">'+fields.map(([f,v])=>fieldControl(f,v,"filter")).join("")+'<button class="button" type="submit">Применить</button></form>';
+ return '<form class="controlbar filter-bar filter-'+kind+' no-print" data-settings="yes">'+fields.map(([f,v])=>fieldControl(f,v,"filter")).join("")+'<button class="button" type="submit">Применить</button></form>';
 }
-const searchForm=()=>'<form class="controlbar no-print" data-search><div class="field"><label for="find">Поиск по журналу</label><input id="find" name="query" type="search" value="'+escape(search)+'"></div><button class="button" type="submit">Найти</button>'+(search?button("Сбросить","clear-search"):"")+'</form>';
+const searchForm=count=>'<form class="controlbar search-bar no-print" data-search><div class="field"><label for="find">Поиск по журналу</label><input id="find" name="query" type="search" value="'+escape(search)+'"></div><button class="button" type="submit">Найти</button>'+(search?button("Сбросить","clear-search"):"")+'<span class="register-count">Записей '+decimal(count,0)+'</span></form>';
 const c=(label,key,type="text",extra={})=>({label,key,type,...extra});
-function table(columns,rows,set="",empty="Пока нет записей."){
- if(!rows.length)return '<div class="tablebox empty">'+escape(empty)+'</div>';
+function table(columns,rows,set="",empty="Пока нет записей.",mobile={}){
+ if(!rows.length)return '<div class="tablebox empty register-empty">'+icon(route)+'<p>'+escape(empty)+'</p></div>';
  const head=columns.map(x=>'<th scope="col" class="'+(x.type==="number"||x.type==="money"?"num":"")+'">'+escape(x.label)+'</th>').join("")+(set?'<th class="no-print" scope="col">Действия</th>':"");
- const body=rows.map(r=>'<tr>'+columns.map(x=>{
+ const titleColumn=columns.find(x=>x.label===mobile.title)??columns[0];
+ const featured=mobile.featured??columns.filter(x=>x!==titleColumn&&!x.action).slice(0,3).map(x=>x.label);
+ const rowData=rows.map(r=>({
+   edit:set?button("Открыть","edit",{set,id:r.id}):"",
+   cells:columns.map(column=>{
+     const value=typeof column.key==="function"?column.key(r):r[column.key];
+     return {column,html:column.render?column.render(value,r):escape(fmt(value,column.type))};
+   })
+ }));
+ const body=rowData.map(({cells,edit})=>'<tr>'+cells.map(({column:x,html})=>{
    const cls=[x.type==="number"||x.type==="money"?"num":"",x.long?"long":""].filter(Boolean).join(" ");
-   const value=typeof x.key==="function"?x.key(r):r[x.key];
-   return '<td class="'+cls+'">'+(x.render?x.render(value,r):escape(fmt(value,x.type)))+'</td>';
- }).join("")+(set?'<td class="no-print"><div class="cell-action">'+button("Открыть","edit",{set,id:r.id})+'</div></td>':"")+'</tr>').join("");
- return '<div class="tablebox"><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+   const tag=x===titleColumn?"th":"td";
+   return '<'+tag+(tag==="th"?' scope="row"':"")+' class="'+cls+'">'+html+'</'+tag+'>';
+ }).join("")+(edit?'<td class="no-print"><div class="cell-action">'+edit+'</div></td>':"")+'</tr>').join("");
+ const pairs=items=>items.length?'<dl class="record-fields">'+items.map(({column,html})=>'<div><dt>'+escape(column.label)+'</dt><dd>'+html+'</dd></div>').join("")+'</dl>':"";
+ const cards=rowData.map(({cells,edit})=>{
+   const title=cells.find(x=>x.column===titleColumn).html;
+   const fields=cells.filter(x=>x.column!==titleColumn&&!x.column.action&&x.html!=="—");
+   const primary=fields.filter(x=>featured.includes(x.column.label));
+   const details=fields.filter(x=>!featured.includes(x.column.label));
+   const action=edit||cells.find(x=>x.column.action)?.html;
+   return '<li class="record-card"><div class="record-top"><strong>'+title+'</strong>'+(action?'<div class="record-action">'+action+'</div>':"")+'</div>'+pairs(primary)+
+     (details.length?'<details class="record-details"><summary>Подробнее</summary>'+pairs(details)+'</details>':"")+'</li>';
+ }).join("");
+ return '<div class="tablebox responsive-table"'+(columns.length>6?' tabindex="0" role="region" aria-label="Таблица данных"':"")+'><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table></div><ul class="record-list no-print">'+cards+'</ul>';
 }
 const problem=(label,key)=>c(label,key,"text",{render:s=>s?badge(s,"bad"):badge("OK","good")});
 const badgeCol=(label,key)=>c(label,key,"text",{render:s=>badge(s,["В норме","OK","Отработана","Готово","В эксплуатации"].includes(s)?"good":["К закупке","Просрочено","В ремонте","Гарантия ≤ 30 дней","Минусовой остаток"].includes(s)?"warn":"")});
@@ -298,9 +318,19 @@ const registerColumns={
  volume:[c("Дата","day","date"),c("Участок","area"),c("Выполнено","qty","number"),c("Людей в расчёте","workers","number"),c("Человеко-часы","hours","number"),c("Ед./человек","daily","number"),c("Ед./час","hourly","number"),problem("Проверка","issues")],
  tasks:[c("Дата","day","date"),c("Категория","type"),c("Задача","title","text",{long:true}),...employeeColumns,c("Приоритет","priority"),badgeCol("Статус","status"),c("Срок","due","date"),badgeCol("Контроль","control"),c("Результат","result","text",{long:true})]
 };
+const registerMobile={
+ people:{title:"ФИО",featured:["ID","Участок","Цикл"]},
+ rates:{title:"ФИО",featured:["Ставка, ₽/ч","Действует с","Контроль"]},
+ materials:{title:"Материал",featured:["Остаток","Ед.","Состояние"]},
+ moves:{title:"Операция",featured:["Дата","Количество","Код"]},
+ equipment:{title:"Инв. №",featured:["Модель","Тип","Статус"]},
+ volume:{title:"Участок",featured:["Дата","Выполнено","Людей в расчёте"]},
+ tasks:{title:"Задача",featured:["Статус","Срок","ФИО"]}
+};
 function register(set,ctx) {
  const cfg=config[set];
- return heading(cfg.title,cfg.desc,button("Добавить","add",{set,look:"primary"}))+searchForm()+table(registerColumns[set],recordRows(set,ctx),set,search?"По этому запросу ничего не найдено.":"Журнал пуст. Добавьте первую запись.");
+ const rows=recordRows(set,ctx);
+ return heading(cfg.title,cfg.desc,button("Добавить","add",{set,look:"primary"}))+searchForm(rows.length)+table(registerColumns[set],rows,set,search?"По этому запросу ничего не найдено.":"Журнал пуст. Добавьте первую запись.",registerMobile[set]);
 }
 function calc(){
  const day=now(), p=period(),idx=resolveShifts(db,day);
@@ -421,7 +451,7 @@ function weekReport(week) {
  const cal=calendar(db,resolveShifts(db),week,7);
  const columns=[c("Дата",r=>dayLabel(r.day)),c("Время",r=>workTime(r)||"Время уточняется"),c("ID","person"),c("ФИО","name"),c("Участок","area"),
   c("Примечание",r=>[r.remote?"Удалённо":"",r.replaces&&!r.replacementIssue?"Замена":""].filter(Boolean).join(" · "))];
- return '<h1>График на неделю</h1><p>'+escape(dateLabel(week)+" — "+dateLabel(daysAfter(week,6))+" · Московское время")+'</p>'+table(columns,cal.entries,"","На эту неделю смен пока нет.");
+ return '<h1>График на неделю</h1><p>'+escape(dateLabel(week)+" — "+dateLabel(daysAfter(week,6))+" · Московское время")+'</p>'+table(columns,cal.entries,"","На эту неделю смен пока нет.",{title:"ФИО",featured:["Дата","Время","Участок"]});
 }
 function coveragePage(ctx) {
  const cov=coverage(db,monthCalendar(ctx));
@@ -511,14 +541,14 @@ function payPage(ctx) {
  const p=ctx.pay;
  return heading("Фонд оплаты труда","Базовое почасовое начисление по отработанным сменам.",links([["rates","Ставки"],["month","График на месяц"]]))+controls("period")+
  metrics([["Начислено",money(p.amount)],["Часы корректных смен",decimal(p.minutes/60,2)],["Смены с начислением",p.paid],["К проверке",p.issues+p.undated,p.issues||p.undated?"danger":""]])+
- table([c("ID","id"),c("ФИО","name"),c("Смен","count","number"),c("Часы",r=>r.minutes/60,"number"),c("Начислено",r=>r.paid?r.amount:null,"money"),c("К проверке","issues","number")],p.groups)+
- (p.rows.some(s=>s.payIssue)?'<h2 class="section-title">Смены без начисления</h2>'+table([c("Дата","day","date"),...employeeColumns,problem("Причина","payIssue")],p.rows.filter(s=>s.payIssue),"shifts"):"");
+ table([c("ID","id"),c("ФИО","name"),c("Смен","count","number"),c("Часы",r=>r.minutes/60,"number"),c("Начислено",r=>r.paid?r.amount:null,"money"),c("К проверке","issues","number")],p.groups,"","Нет начислений за выбранный период.",{title:"ФИО",featured:["Начислено","Часы","К проверке"]})+
+ (p.rows.some(s=>s.payIssue)?'<h2 class="section-title">Смены без начисления</h2>'+table([c("Дата","day","date"),...employeeColumns,problem("Причина","payIssue")],p.rows.filter(s=>s.payIssue),"shifts","",{title:"ФИО",featured:["Дата","Причина"]}):"");
 }
 function purchasesPage(ctx){
  const rows=ctx.inventory.items.filter(r=>r.reorder>0||num(r.ordered)>0);
  return heading("К закупке","Дозаказ до целевого запаса с учётом уже заказанного.",links([["materials","Расходники"]]))+
  table([c("Код","code"),c("Материал","name"),c("Ед.","unit"),c("Остаток","balance","number"),c("Уже заказано","ordered","number"),c("Дозаказать","reorder","number"),
- c("Сумма","cost","money"),c("Поставка","expected","date"),c("Просрочка поставки",r=>r.expected&&r.expected<ctx.day&&num(r.ordered)>0?"Задерживается":"", "text",{render:s=>s?badge(s,"bad"):"—"}),c("Поставщик","supplier")],rows,"materials","К закупке ничего нет.");
+ c("Сумма","cost","money"),c("Поставка","expected","date"),c("Просрочка поставки",r=>r.expected&&r.expected<ctx.day&&num(r.ordered)>0?"Задерживается":"", "text",{render:s=>s?badge(s,"bad"):"—"}),c("Поставщик","supplier")],rows,"materials","К закупке ничего нет.",{title:"Материал",featured:["Дозаказать","Остаток","Поставка","Просрочка поставки"]});
 }
 function outputPage(ctx) {
  return heading("Выработка по участкам","Оцените, сколько человек нужно для заданного объёма по среднему темпу участка.",links([["volume","Внести объём"],["plans","План на 7 дней"]]))+controls("period")+
@@ -528,7 +558,7 @@ function outputPage(ctx) {
  c("За 3 ч",r=>projection(r,3),"number"),c("За 4 ч",r=>projection(r,4),"number"),
  c("За полдня",r=>projection(r,num(db.settings.fullHours[r.area])/2),"number"),
  c("За полный день",r=>projection(r,num(db.settings.fullHours[r.area])),"number"),
- c("Часы подработки","partTime","number"),c("К проверке","issues","number")],ctx.product.summary);
+ c("Часы подработки","partTime","number"),c("К проверке","issues","number")],ctx.product.summary,"","",{title:"Участок",featured:["Объём","Ед.","На человека в день","На человеко-час"]});
 }
 function staffingCalculator(ctx){
  const {area,qty,shiftHours,extraHours}=staffingInput;
@@ -587,8 +617,8 @@ function plansPage(ctx) {
  }));
  const cols=[c("Дата",r=>dayLabel(r.day)),c("Участок","area"),c("План + остаток","qty","number"),c("Людей после подработки","people","number"),c("Нужно часов","hoursNeeded","number"),c("В графике, ч","assigned","number"),
  c("Часы к усилению","missing","number"),c("Выходы без времени","needTime","number"),c("Закрыто","actual","number"),c("Осталось","remainder","number"),
- c("План",r=>r,"text",{render:r=>r.id?button("Открыть","edit",{set:"plans",id:r.id}):'<button class="button" type="button" data-action="add" data-set="plans" data-day="'+escape(r.day)+'" data-area="'+escape(r.area)+'">Указать</button>'})];
- return heading("План на 7 дней","Сравните требуемые человеко-часы с графиком. В часы подработки вносите только те, которых ещё нет в графике.",links([["output","Рассчитать людей"]])+button("Добавить план","add",{set:"plans",look:"primary"}))+controls("week")+table(cols,rows);
+ c("План",r=>r,"text",{action:true,render:r=>r.id?button("Открыть","edit",{set:"plans",id:r.id}):'<button class="button" type="button" data-action="add" data-set="plans" data-day="'+escape(r.day)+'" data-area="'+escape(r.area)+'">Указать</button>'})];
+ return heading("План на 7 дней","Сравните требуемые человеко-часы с графиком. В часы подработки вносите только те, которых ещё нет в графике.",links([["output","Рассчитать людей"]])+button("Добавить план","add",{set:"plans",look:"primary"}))+controls("week")+table(cols,rows,"","",{title:"Участок",featured:["Дата","План + остаток","В графике, ч","Часы к усилению"]});
 }
 function checkPage(ctx) {
  const issues=[
@@ -598,7 +628,7 @@ function checkPage(ctx) {
   ...db.tasks.filter(r=>["Просрочено","Укажите срок"].includes(taskCheck(r,ctx.day))).map(r=>({set:"tasks",label:"Задачи",id:r.id,object:r.title,day:r.due||r.day,issue:taskCheck(r,ctx.day)}))
  ];
  return heading("К проверке","Записи, которые нужно проверить перед закрытием дня или выплатой.")+
-  table([c("Журнал","label"),c("Дата","day","date"),c("Запись","object","text",{long:true}),problem("Что проверить","issue"),c("Действия",r=>r,"text",{render:r=>button("Открыть","edit",{set:r.set,id:r.id})})],resultsByDay(issues),"","Нет записей к проверке.");
+  table([c("Журнал","label"),c("Дата","day","date"),c("Запись","object","text",{long:true}),problem("Что проверить","issue"),c("Действия",r=>r,"text",{action:true,render:r=>button("Открыть","edit",{set:r.set,id:r.id})})],resultsByDay(issues),"","Нет записей к проверке.",{title:"Запись",featured:["Журнал","Дата","Что проверить"]});
 }
 function reportsPage(ctx){
  const moves=[];
@@ -613,7 +643,7 @@ function reportsPage(ctx){
  }
  return heading("Сводные","Движение материалов по операциям и часы сотрудников по статусам.")+controls("period")+
  '<h2 class="section-title">Расходники</h2>'+table([c("Код","code"),c("Операция","type"),c("Количество","qty","number")],moves)+
- '<h2 class="section-title">Часы по сотрудникам</h2>'+table([...employeeColumns,c("Статус","status"),c("Часы","hours","number")],hours)+
+ '<h2 class="section-title">Часы по сотрудникам</h2>'+table([...employeeColumns,c("Статус","status"),c("Часы","hours","number")],hours,"","Пока нет записей.",{title:"ФИО",featured:["Часы","Статус","ID"]})+
  '<h2 class="section-title">Стоимость обработки</h2>'+table([c("Участок","area"),c("Начислено","pay","money"),c("Записано ШК","enteredQty","number"),
  c("За 1 000 ШК",r=>r.enteredQty&&r.pay&&!r.missingPay?r.pay*1000/r.enteredQty:null,"money"),c("Смены без начисления","missingPay","number")],ctx.product.summary.filter(r=>r.area!==AREAS[0]));
 }
@@ -621,13 +651,13 @@ function settingsPage() {
  const min=AREAS.map((a,i)=>[numberField("min"+i,a),db.settings.minimums[a]]);
  const full=AREAS.map((a,i)=>[field("full"+i,a,"number",[],{min:.01,max:24}),db.settings.fullHours[a]]);
  const profileFields=[field("url","Адрес проекта Supabase","url",[],required),field("key","Публичный ключ","text",[],required),field("workspace","UUID рабочей базы","text",[],required)];
- const loginFields=[field("email","Рабочая почта","email",[],required),field("password","Пароль","password",[],required)];
+ const loginFields=[field("email","Рабочая почта","email",[],{required:true,autocomplete:"username"}),field("password","Пароль","password",[],{required:true,autocomplete:"current-password"})];
  return heading("Настройки и данные","Минимум сотрудников, импорт из Google Таблиц и резервные копии.")+
- '<div class="panels"><section class="panel install-panel"><div class="panel-heading"><h2>'+icon("install")+'Веб-приложение</h2></div><div class="settings-body"><p>Добавьте ПФЦ на главный экран, чтобы открывать его отдельным приложением.</p>'+button("Как установить","install-app",{look:"primary"})+'</div></section><section class="panel staff"><div class="panel-heading"><h2>Минимум персонала</h2></div><div class="settings-body"><form data-minimum>'+
+ '<div class="panels settings-panels"><section class="panel install-panel"><div class="panel-heading"><h2>'+icon("install")+'Веб-приложение</h2></div><div class="settings-body"><p>Добавьте ПФЦ на главный экран, чтобы открывать его отдельным приложением.</p>'+button("Как установить","install-app",{look:"primary"})+'</div></section><section class="panel staff settings-staff"><div class="panel-heading"><h2>'+icon("people")+'Минимум персонала</h2></div><div class="settings-body"><form data-minimum>'+
  min.map(([f,v])=>fieldControl(f,v,"min")).join("")+'<h3>Часов в полном рабочем дне</h3>'+
  full.map(([f,v])=>fieldControl(f,v,"min")).join("")+'<button class="button primary" type="submit">Сохранить</button></form></div></section>'+
- '<section class="panel ops"><div class="panel-heading"><h2>Перенос и резервные копии</h2></div><div class="settings-body"><p>Скачайте всю Google-таблицу в формате Excel (.xlsx) и выберите её здесь. Переносятся исходные записи, отчёты пересчитываются.</p><div class="actions">'+button("Импорт Excel / JSON","import")+button("Скачать копию JSON","backup")+'</div></div></section>'+
- '<section class="panel task"><div class="panel-heading"><h2>Общая база</h2></div><div class="settings-body">'+(connection?
+ '<section class="panel ops settings-data"><div class="panel-heading"><h2>'+icon("reports")+'Перенос и резервные копии</h2></div><div class="settings-body"><p>Скачайте всю Google-таблицу в формате Excel (.xlsx) и выберите её здесь. Переносятся исходные записи, отчёты пересчитываются.</p><div class="actions">'+button("Импорт Excel / JSON","import")+button("Скачать копию JSON","backup")+'</div></div></section>'+
+ '<section class="panel task settings-connection"><div class="panel-heading"><h2>'+icon("settings")+'Общая база</h2></div><div class="settings-body">'+(connection?
  '<p>Записи обновляются при возврате в приложение и раз в минуту, пока экран открыт. Редактируемые формы сохраняют введённые данные.</p><div class="actions">'+button("Обновить из базы","reload-shared")+button("Выйти","disconnect")+'</div>':
  '<p>'+(reconnect?'Для сохранения в общей базе подключитесь заново.':'Сейчас записи хранятся на этом устройстве. Войдите в общую базу, чтобы работать с нескольких устройств.')+'</p>'+
  '<form data-connect>'+loginFields.map(f=>fieldControl(f,"","shared")).join("")+
@@ -641,7 +671,7 @@ function render(){
  if(!labels[route])route="home";
  $("#crumb").textContent=labels[route];
  setStatus(sharedStatus());
- const navigation=groups.map(([label,nav])=>(label?'<div class="group">'+escape(label)+'</div>':"")+nav.map(([key,title,color])=>navLink(key,title,color)).join("")).join("")+'<div class="nav-settings">'+navLink("settings",labels.settings)+'</div>';
+ const navigation=groups.map(([label,nav])=>'<div class="nav-group">'+(label?'<div class="group">'+escape(label)+'</div>':"")+'<div class="nav-group-links">'+nav.map(([key,title,color])=>navLink(key,title,color)).join("")+'</div></div>').join("")+'<div class="nav-settings">'+navLink("settings",labels.settings)+'</div>';
  $("#nav").innerHTML=navigation;
  $("#all-nav").innerHTML=navigation+'<button type="button" class="button install-link" data-action="install-app">'+icon("install")+'Установить приложение</button>';
  const mobileRoute=mobileRoots[route]??route;
@@ -649,6 +679,7 @@ function render(){
  $("#menu").setAttribute("data-current",String(!mobilePages.some(([key])=>key===mobileRoute)));
  const ctx=calc();
  const calendarScroll=route==="month"?$("#main .calendar")?.scrollLeft:0;
+ $("#main").setAttribute("data-tone",pageTones[route]||"");
  $("#main").innerHTML=pages[route]?pages[route](ctx):register(route,ctx);
  if(calendarScroll&&$("#main .calendar"))$("#main .calendar").scrollLeft=calendarScroll;
 }

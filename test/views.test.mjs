@@ -48,6 +48,14 @@ test("календарь и закрытие дня используют общ�
     }
     globalThis.location.hash="#pay";listeners.get("hashchange")();
     assert.match(node("#main").innerHTML,/2\s750/);
+    assert.match(node("#main").innerHTML,/<table>[\s\S]*?<ul class="record-list no-print">/);
+    assert.match(node("#main").innerHTML,/<strong>Тестовый сотрудник<\/strong>[\s\S]*?<dt>Начислено<\/dt>/);
+    globalThis.location.hash="#people";listeners.get("hashchange")();
+    assert.match(node("#main").innerHTML,/<form class="controlbar search-bar/);
+    assert.match(node("#main").innerHTML,/<ul class="record-list no-print">[\s\S]*?class="record-action"[\s\S]*?data-set="people"/);
+    assert.match(node("#main").innerHTML,/<details class="record-details"><summary>Подробнее<\/summary>/);
+    globalThis.location.hash="#plans";listeners.get("hashchange")();
+    assert.match(node("#main").innerHTML,/<ul class="record-list no-print">[\s\S]*?class="record-action"[\s\S]*?data-set="plans"/);
     globalThis.location.hash="#output";listeners.get("hashchange")();
     assert.match(node("#main").innerHTML,/Сколько людей на смену/);
     assert.match(node("#main").innerHTML,/data-staffing/);
