@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -38,6 +39,21 @@ jobs:
         with:
           name: github-pages-${{ github.run_attempt }}
           path: site
+      - name: Wait for Pages artifact to be available
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
+        run: |
+          for attempt in {1..12}; do
+            available=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              -f name="$ARTIFACT_NAME" --jq '.artifacts | map(select(.expired == false)) | length') || available=0
+            if [ "$available" = "1" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Pages artifact is not visible in the workflow run."
+          exit 1
       - uses: actions/deploy-pages@v4
         id: deployment
         with:
