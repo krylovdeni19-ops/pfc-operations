@@ -105,10 +105,10 @@ main[data-tone="task"] { --section-wash:#fae9ef; --section-accent:#8f3650; }
 .button .icon { width: 16px; height: 16px; }
 .icon-button { padding-inline: 8px; min-width: 44px; }
 .controlbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin: 0 0 16px; }
-.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .field label { font-size: 12px; color: var(--muted); font-weight: 650; }
 input, select, textarea {
-  width: 100%; min-width: 0; min-height: 39px; padding: 7px 9px;
+  width: 100%; min-width: 0; max-width: 100%; min-height: 39px; padding: 7px 9px;
   border: 1px solid #cdd4e8; border-radius: 9px; color: var(--ink); background: var(--paper);
 }
 textarea { min-height: 76px; resize: vertical; }
@@ -434,10 +434,19 @@ dialog form, .sheet-inner { margin: 0; padding: 18px; }
   .viewhead > .actions .button { flex: 0 1 auto; }
   .filter-bar, .search-bar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px; padding: 9px; }
   .filter-bar .field, .search-bar .field { min-width: 0; }
-  .filter-bar input:is([type=date],[type=month]), .search-bar input[type=search] { min-width: 0; max-width: 100%; }
+  .search-bar input[type=search] { min-width: 0; }
+  /* iOS WebKit can give native date and time controls an intrinsic width larger than their grid cell. */
+  input:is([type=date],[type=month],[type=time],[type=datetime-local],[type=week]) {
+    display: block; min-inline-size: 0; inline-size: 100%; max-inline-size: 100%;
+    -webkit-appearance: none; appearance: none; overflow: hidden;
+  }
+  input::-webkit-date-and-time-value { min-inline-size: 0; margin: 0; text-align: start; }
+  input::-webkit-datetime-edit { padding: 0; }
   .filter-period { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .filter-period .button { grid-column: 1/-1; }
-  .dashboard-period .filter-period { width: 100%; }
+  .filter-period > .button { grid-column: 1/-1; }
+  .dashboard-period > .filter-period { width: 100%; }
+  .closing-date, [data-week-print] > .controlbar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px; }
+  .closing-date > .field, [data-week-print] > .controlbar > .field { min-width: 0; }
   .register-count { margin-left: 0; grid-column: 1/-1; font-size: 12px; }
   .search-bar [data-action=clear-search] { grid-column: 2; grid-row: 2; }
   .search-bar [data-action=clear-search] + .register-count { grid-row: 2; grid-column: 1; }
@@ -494,6 +503,9 @@ dialog form, .sheet-inner { margin: 0; padding: 18px; }
   .month-page .calendar-legend { order: 2; margin: 0; }
   .mobile-calendar-print { order: 3; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 }
+@media screen and (max-width: 540px) {
+  .filter-period { grid-template-columns: minmax(0,1fr); }
+}
 @media (hover: hover) {
   .mobile-tab:hover { background: var(--accent-soft); color: var(--accent-dark); }
   .mobile-date:not([aria-pressed="true"]):hover { background: var(--accent-soft); }
@@ -508,8 +520,6 @@ dialog form, .sheet-inner { margin: 0; padding: 18px; }
   .overview-metrics .metric > .icon:last-child { top: 10px; right: 6px; width: 12px; height: 12px; }
   .metric-icon { width: 28px; height: 28px; }
   .metric-icon .icon { width: 16px; height: 16px; }
-  .dashboard-period .controlbar { width: 100%; }
-  .dashboard-period .field { flex: 1; min-width: 117px; }
   .day-detail { max-width: 145px; }
   .summary-strip { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
