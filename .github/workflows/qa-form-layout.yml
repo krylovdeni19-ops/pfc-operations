@@ -26,7 +26,7 @@ jobs:
           const editRoutes = ["people","rates","materials","moves","equipment","volume","tasks","plans"];
           async function check(page, label) {
             const issues = await page.evaluate(() => {
-              const fields = [...document.querySelectorAll('input:not([type=hidden]),select,textarea')].filter(e => e.getClientRects().length);
+              const fields = [...document.querySelectorAll('input:not([type=hidden]),select,textarea')].filter(e => e.getClientRects().length && !e.closest("details:not([open])") && !e.closest("dialog:not([open])"));
               const problems = [];
               for (const field of fields) {
                 const child = field.getBoundingClientRect();
@@ -64,6 +64,10 @@ jobs:
                   await page.goto(origin+"#"+route);
                   await page.waitForFunction(route => document.querySelector('#nav a[aria-current="page"]')?.getAttribute("href")==="#"+route, route);
                   await check(page, width+" "+route);
+                  if(route==="settings"){
+                    await page.locator(".connection-details summary").click();
+                    await check(page,width+" expanded settings");
+                  }
                   if(editRoutes.includes(route)){
                     await page.locator("main .viewhead").getByRole("button",{name:/^Добавить/}).click();
                     await check(page,width+" "+route+" editor");
