@@ -1,0 +1,88 @@
+name: Check PFC form layout in WebKit
+on:
+  push:
+    branches: [qa-pfc-form-layout]
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/pfc-check" playwright
+          "$RUNNER_TEMP/pfc-check/node_modules/.bin/playwright" install --with-deps webkit
+      - run: |
+          node --test
+          python3 -m http.server 8123 --bind 127.0.0.1 &
+          cat >"$RUNNER_TEMP/pfc-check/check.cjs" <<'JS'
+          const assert = require("node:assert/strict");
+          const { webkit, devices } = require("playwright");
+          const origin = "http://127.0.0.1:8123/";
+          const routeNames = ["home","month","day-close","coverage","pay","output","plans","reports","settings","people","rates","materials","moves","equipment","volume","tasks","purchases","checks"];
+          const editRoutes = ["people","rates","materials","moves","equipment","volume","tasks","plans"];
+          async function check(page, label) {
+            const issues = await page.evaluate(() => {
+              const fields = [...document.querySelectorAll('input:not([type=hidden]),select,textarea')].filter(e => e.getClientRects().length);
+              const problems = [];
+              for (const field of fields) {
+                const child = field.getBoundingClientRect();
+                const parent = field.parentElement.getBoundingClientRect();
+                if (child.left < parent.left - 1 || child.right > parent.right + 1 || child.right > document.documentElement.clientWidth + 1) {
+                  problems.push(field.id + " exceeds width (" + child.right + " / " + parent.right + ")");
+                }
+              }
+              for (let i=0;i<fields.length;i++) {
+                const a=fields[i], ar=a.getBoundingClientRect();
+                for (const b of fields.slice(i+1)) {
+                  if (!a.form || a.form!==b.form) continue;
+                  const br=b.getBoundingClientRect();
+                  if (Math.min(ar.right,br.right)-Math.max(ar.left,br.left)>1 &&
+                      Math.min(ar.bottom,br.bottom)-Math.max(ar.top,br.top)>1) problems.push(a.id+" overlaps "+b.id);
+                }
+              }
+              return problems;
+            });
+            assert.deepEqual(issues, [], label);
+          }
+          (async () => {
+            const browser = await webkit.launch();
+            try {
+              for (const width of [320,375,430,540,600,760,1024,1440]) {
+                const mobile = width<=760;
+                const context = await browser.newContext({...mobile && devices["iPhone 14"], viewport:{width,height:900}});
+                await context.addInitScript(() => {
+                  const local={schema:1,settings:{},people:[{id:"sample-person",code:"A",name:"Тестовый сотрудник",area:"Приемка",state:"Работает",cycle:"Подработка"}],rates:[],shifts:[],materials:[],moves:[],equipment:[],volume:[],tasks:[],plans:[]};
+                  localStorage.setItem("pfc-operations-v1",JSON.stringify(local));
+                });
+                const page = await context.newPage();
+                await page.goto(origin);
+                for (const route of routeNames) {
+                  await page.goto(origin+"#"+route);
+                  await page.waitForFunction(route => document.querySelector('#nav a[aria-current="page"]')?.getAttribute("href")==="#"+route, route);
+                  await check(page, width+" "+route);
+                  if(editRoutes.includes(route)){
+                    await page.locator("main .viewhead").getByRole("button",{name:/^Добавить/}).click();
+                    await check(page,width+" "+route+" editor");
+                    await page.getByRole("dialog").getByRole("button",{name:"Закрыть",exact:true}).click();
+                  }
+                  if(route==="month"){
+                    if(!mobile) await page.getByRole("button",{name:"День",exact:true}).click();
+                    await page.getByRole("button",{name:/Тестовый сотрудник/}).click();
+                    await check(page,width+" shift editor");
+                    await page.getByRole("dialog").getByRole("button",{name:"Закрыть",exact:true}).click();
+                    await page.getByRole("button",{name:"Печать недели",exact:true}).click();
+                    await check(page,width+" week print");
+                    await page.getByRole("dialog").getByRole("button",{name:"Закрыть",exact:true}).click();
+                  }
+                }
+                console.log(width+"px: "+routeNames.length+" sections, "+(editRoutes.length+2)+" dialogs passed");
+                await context.close();
+              }
+            } finally { await browser.close(); }
+          })().catch(error=>{console.error(error);process.exitCode=1;});
+          JS
+          node "$RUNNER_TEMP/pfc-check/check.cjs"
