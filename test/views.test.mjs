@@ -58,6 +58,15 @@ test("календарь и закрытие дня используют общ�
     }
     assert.match(node("#main").innerHTML,/Подработка без смен/);
     const click=(action,params={})=>events.get("click")({target:{closest:()=>({dataset:{action,...params}})}});
+    assert.match(node("#main").innerHTML,/aria-label="Календарь смен"/);
+    assert.match(node("#main").innerHTML,/data-action="select-calendar-day" data-day="\d{4}-\d{2}-\d{2}"/);
+    const firstOfMonth=day.slice(0,7)+"-01";
+    await click("select-calendar-day",{day:firstOfMonth});
+    assert.match(node("#main").innerHTML,new RegExp('data-day="'+firstOfMonth+'"[^>]*aria-pressed="true"'));
+    await click("month-step",{step:"1"});
+    assert.doesNotMatch(node("#main").innerHTML,new RegExp('data-action="select-calendar-day" data-day="'+firstOfMonth+'"'));
+    await click("calendar-today");
+    assert.match(node("#main").innerHTML,new RegExp('data-day="'+day+'"[^>]*aria-pressed="true" aria-current="date"'));
     await click("calendar-day",{day,person:"A"});
     assert.match(node("#editor").innerHTML,/data-id="s"/);
     assert.match(node("#editor").innerHTML,/value="09:00"/);

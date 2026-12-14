@@ -17,7 +17,7 @@ function localData(){
 let db=localData();
 let search="",toastTimer,connection=null,sharedRevision=null;
 let connecting=false,sharedWrite=false,sharedRead=false,syncProblem="",activeSessionId="";
-let calendarMode="month", calendarDay="", installPrompt;
+let calendarMode="month", calendarDay="", calendarMonth="", installPrompt;
 let staffingInput={area:AREAS[1],qty:"",shiftHours:"",extraHours:""};
 let closeDate="", closingSave=false;
 const volumeDrafts=new Map();
@@ -27,7 +27,8 @@ const routeFromHash=()=>["#shifts","#week"].includes(location.hash)?"month":loca
 let route = routeFromHash();
 const escape = s=>String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const dateLabel=d=>validDay(d)?d.split("-").reverse().join("."):"—";
-const dayLabel=d=>validDay(d)?new Intl.DateTimeFormat("ru",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"UTC"}).format(new Date(d+"T00:00:00Z")):"—";
+const shortDayFormat=new Intl.DateTimeFormat("ru",{weekday:"short",day:"2-digit",month:"2-digit",timeZone:"UTC"});
+const dayLabel=d=>validDay(d)?shortDayFormat.format(new Date(d+"T00:00:00Z")):"—";
 const decimal=(v,d=1)=>Number.isFinite(v)?new Intl.NumberFormat("ru",{maximumFractionDigits:d}).format(v):"—";
 const money=v=>Number.isFinite(v)?new Intl.NumberFormat("ru",{style:"currency",currency:"RUB",maximumFractionDigits:2}).format(v):"—";
 const now=()=>today();
@@ -252,11 +253,11 @@ function fieldControl(f,value,context="edit"){
  }
  return '<div class="field'+(f.wide?" wide":"")+'"><label for="'+id+'">'+escape(f.label)+'</label>'+control+'</div>';
 }
-function controls(kind) {
+function controls(kind,chosenMonth=monthOf()) {
  const p=period();
  const fields=kind==="period"?[[dateField("from","Период с",true),p.from],[dateField("to","По",true),p.to]]:
    kind==="week"?[[dateField("week","Начало недели",true),weekOf()]]:
-    [[field("month","Месяц","month",[],required),monthOf()]];
+    [[field("month","Месяц","month",[],required),chosenMonth]];
  return '<form class="controlbar no-print" data-settings="yes">'+fields.map(([f,v])=>fieldControl(f,v,"filter")).join("")+'<button class="button" type="submit">Применить</button></form>';
 }
 const searchForm=()=>'<form class="controlbar no-print" data-search><div class="field"><label for="find">Поиск по журналу</label><input id="find" name="query" type="search" value="'+escape(search)+'"></div><button class="button" type="submit">Найти</button>'+(search?button("Сбросить","clear-search"):"")+'</form>';
@@ -305,8 +306,8 @@ function calc(){
  const day=now(), p=period(),idx=resolveShifts(db,day);
  return {day,p,idx,inventory:stock(db,day),pay:payroll(idx,p.from,p.to),product:product(db,idx,p.from,p.to)};
 }
-function monthCalendar(ctx,editable=false) {
- const first=monthOf()+"-01",d=new Date(first+"T00:00:00Z");
+function monthCalendar(ctx,editable=false,month=monthOf()) {
+ const first=month+"-01",d=new Date(first+"T00:00:00Z");
  const max=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
  return calendar(db,ctx.idx,first,max,editable);
 }
@@ -363,15 +364,28 @@ function dayCalendar(cal,entries,date){
   const records=entries.get(JSON.stringify([person.code,date]))??[];
   const mark=marks[index]||(records.some(r=>r.issue||r.replacementIssue)?"!":"");
   const actualTimes=records.filter(r=>r.counted).map(workTime).filter(Boolean);
-  const detail=[calendarMarks[mark]?.[1]??"Нет записи",...actualTimes].join(" · ");
+  const times=actualTimes.length?actualTimes:mark==="П"&&!records.length?[workTime(person)].filter(Boolean):[];
+  const detail=[calendarMarks[mark]?.[1]??"Нет записи",...times].join(" · ");
   return '<li><button type="button"'+dayActions("calendar-day",person.code,date)+'><span class="day-person"><strong>'+escape(person.name)+'</strong><small>'+escape([person.code,person.area].filter(Boolean).join(" · "))+'</small></span><span class="day-detail">'+markup(mark)+'<span>'+escape(detail)+'</span></span>'+icon("right")+'</button></li>';
  }).join("");
  return '<div class="day-calendar no-print"><div class="day-picker">'+step(-1,"Предыдущий день",index===0)+
   '<label class="sr-only" for="calendar-date">День графика</label><input id="calendar-date" type="date" min="'+cal.dates[0]+'" max="'+cal.dates.at(-1)+'" value="'+date+'">'+step(1,"Следующий день",index===cal.dates.length-1)+'</div>'+
   (rows?'<ul class="day-list">'+rows+'</ul>':'<div class="tablebox empty">Добавьте сотрудника, чтобы внести первую смену. <a class="plain-link" href="#people">Открыть сотрудников</a></div>')+'</div>';
 }
+function mobileMonth(cal,today,selected,counts){
+ const first=new Date(cal.dates[0]+"T00:00:00Z");
+ const caption=new Intl.DateTimeFormat("ru",{month:"long",year:"numeric",timeZone:"UTC"}).format(first);
+ const weekdays=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+ const leading='<span aria-hidden="true"></span>'.repeat((first.getUTCDay()+6)%7);
+ const heading=weekdays.map(d=>'<span class="mobile-weekday" aria-hidden="true">'+d+'</span>').join("");
+ const step=(direction,label)=>'<button type="button" class="button icon-button" data-action="month-step" data-step="'+direction+'" aria-label="'+label+'">'+icon(direction<0?"left":"right")+'</button>';
+ const days=cal.dates.map((day,i)=>'<button type="button" class="mobile-date'+(weekend(day)?" mobile-weekend":"")+'" data-action="select-calendar-day" data-day="'+day+'" aria-label="'+escape(dayLabel(day))+(counts[i]?", на ПФЦ: "+counts[i]:"")+'" aria-pressed="'+(day===selected)+'"'+(day===today?' aria-current="date"':"")+'><span>'+(i+1)+'</span>'+(counts[i]?'<small>'+counts[i]+'</small>':"")+'</button>').join("");
+ return '<section class="mobile-month no-print" aria-label="Календарь смен"><div class="mobile-month-top">'+step(-1,"Предыдущий месяц")+'<h2>'+escape(caption)+'</h2>'+step(1,"Следующий месяц")+'</div>'+
+  '<div class="mobile-month-grid">'+heading+leading+days+'</div><div class="mobile-month-foot"><span>Цифра под датой — люди на ПФЦ</span>'+
+  '<button type="button" data-action="calendar-today" class="button">Сегодня</button></div></section>';
+}
 function monthPage(ctx) {
- const cal=monthCalendar(ctx,true), entries=new Map();
+ const cal=monthCalendar(ctx,true,calendarMonth||monthOf()), entries=new Map();
  const dayMode=calendarMode==="day";
  if(!cal.dates.includes(calendarDay))calendarDay=cal.dates.includes(ctx.day)?ctx.day:cal.dates[0];
  for(const s of ctx.idx.rows){
@@ -382,7 +396,8 @@ function monthPage(ctx) {
  }
  const columnClass=day=>[weekend(day)?"weekend-head":"",day===ctx.day?"calendar-today":""].filter(Boolean).join(" ");
  const dayHeads=cal.dates.map((day,i)=>'<th scope="col" class="'+columnClass(day)+'" title="'+escape(dayLabel(day))+'"><small>'+escape(dayLabel(day).split(/[ ,]/)[0])+'</small>'+(i+1)+'</th>').join("");
- const heads=cal.dates.map((day,i)=>'<td class="'+columnClass(day)+'">'+cal.rows.filter(r=>onsiteMarks.has(r.marks[i])).length+'</td>').join("");
+ const counts=cal.dates.map((_,i)=>cal.rows.filter(r=>onsiteMarks.has(r.marks[i])).length);
+ const heads=cal.dates.map((day,i)=>'<td class="'+columnClass(day)+'">'+counts[i]+'</td>').join("");
  const body=cal.rows.map(({person,marks})=>{
    const cells=marks.map((mark,i)=>{
      const day=cal.dates[i],records=entries.get(JSON.stringify([person.code,day]))??[];
@@ -394,10 +409,13 @@ function monthPage(ctx) {
    return '<tr><td class="calendar-id">'+escape(person.code)+'</td><th scope="row" class="person-cell">'+escape(person.name)+'</th><td class="calendar-cycle">'+escape(person.cycle)+'</td><td class="calendar-total">'+marks.filter(m=>onsiteMarks.has(m)).length+'</td>'+cells+'</tr>';
  }).join("");
  const modes='<div class="calendar-modes no-print" role="group" aria-label="Вид графика">'+[["month","Месяц"],["day","День"]].map(([mode,label])=>'<button type="button" data-action="calendar-view" data-mode="'+mode+'" aria-pressed="'+(mode===calendarMode)+'">'+escape(label)+'</button>').join("")+'</div>';
- return heading("График на месяц","Откройте день сотрудника, чтобы отметить смену или отсутствие.",button("Печать недели","week-print-open")+button("Печать месяца","print"))+'<div class="calendar-toolbar">'+controls("month")+modes+'</div>'+
+ const printButtons=button("Печать недели","week-print-open")+button("Печать месяца","print");
+ const agendaTitle=new Intl.DateTimeFormat("ru",{weekday:"long",day:"numeric",month:"long",timeZone:"UTC"}).format(new Date(calendarDay+"T00:00:00Z"));
+ return '<div class="month-page'+(dayMode?" month-day-mode":"")+'">'+heading("График на месяц","Откройте день сотрудника, чтобы отметить смену или отсутствие.",printButtons)+'<div class="calendar-toolbar">'+controls("month",calendarMonth||monthOf())+modes+'</div>'+
   '<ul class="calendar-legend" aria-label="Обозначения графика">'+Object.entries(calendarMarks).map(([m,[,label]])=>'<li>'+markup(m)+escape(label)+'</li>').join("")+'</ul>'+
-  (dayMode?dayCalendar(cal,entries,calendarDay):"")+'<div class="month-grid'+(dayMode?" print-grid":"")+'">'+
-  (cal.rows.length?'<div class="tablebox calendar" tabindex="0" aria-label="График сотрудников по дням"><table><thead><tr><th scope="col" class="calendar-id">ID</th><th scope="col" class="person-cell">ФИО</th><th scope="col" class="calendar-cycle">Цикл</th><th scope="col" class="calendar-total" title="Выходы на ПФЦ">Выходов</th>'+dayHeads+'</tr></thead><tbody>'+body+'</tbody><tfoot><tr><td></td><th scope="row" class="person-cell">На ПФЦ</th><td></td><td></td>'+heads+'</tr></tfoot></table></div>':'<div class="tablebox empty">Добавьте сотрудника, чтобы внести первую смену. <a class="plain-link" href="#people">Открыть сотрудников</a></div>')+'</div>';
+  mobileMonth(cal,ctx.day,calendarDay,counts)+'<div class="calendar-agenda"><h2 class="mobile-agenda-title">'+escape(agendaTitle)+'</h2>'+dayCalendar(cal,entries,calendarDay)+'</div>'+
+  '<div class="month-grid'+(dayMode?" print-grid":"")+'">'+
+  (cal.rows.length?'<div class="tablebox calendar" tabindex="0" aria-label="График сотрудников по дням"><table><thead><tr><th scope="col" class="calendar-id">ID</th><th scope="col" class="person-cell">ФИО</th><th scope="col" class="calendar-cycle">Цикл</th><th scope="col" class="calendar-total" title="Выходы на ПФЦ">Выходов</th>'+dayHeads+'</tr></thead><tbody>'+body+'</tbody><tfoot><tr><td></td><th scope="row" class="person-cell">На ПФЦ</th><td></td><td></td>'+heads+'</tr></tfoot></table></div>':'<div class="tablebox empty">Добавьте сотрудника, чтобы внести первую смену. <a class="plain-link" href="#people">Открыть сотрудников</a></div>')+'</div><div class="mobile-calendar-print actions no-print">'+printButtons+'</div></div>';
 }
 function weekReport(week) {
  const cal=calendar(db,resolveShifts(db),week,7);
@@ -686,7 +704,7 @@ function dayEditor(day,code,id="",addNew=false,status=""){
  const dialog=openDialog(payload);
  updateDayFields(dialog.querySelector("form"));
 }
-function weekPrintDialog(week=monthOf()===now().slice(0,7)?weekOf():monthOf()+"-01"){
+function weekPrintDialog(week=(calendarMonth||monthOf())===now().slice(0,7)?weekOf():(calendarMonth||monthOf())+"-01"){
  openDialog('<form data-week-print><div class="dialog-top"><h2 id="editor-title">Печать недели</h2>'+button("Закрыть","close")+'</div>'+
   '<div class="controlbar">'+fieldControl(dateField("start","Первый день",true),week,"print")+
   '<button class="button" type="submit" value="preview">Показать</button></div><div class="week-preview">'+weekReport(week)+'</div>'+
@@ -793,6 +811,17 @@ document.addEventListener("click",async event=>{
    case "calendar-view":
      calendarMode=b.dataset.mode;render();
      $('[data-mode="'+calendarMode+'"]')?.focus();break;
+   case "select-calendar-day":
+     calendarDay=b.dataset.day;render();$('[data-action="select-calendar-day"][aria-pressed="true"]')?.focus({preventScroll:true});break;
+   case "month-step":{
+     const current=new Date((calendarMonth||monthOf())+"-01T00:00:00Z");
+     current.setUTCMonth(current.getUTCMonth()+Number(b.dataset.step));
+     calendarMonth=current.toISOString().slice(0,7);render();
+     $('[data-action="month-step"][data-step="'+b.dataset.step+'"]')?.focus({preventScroll:true});break;
+   }
+   case "calendar-today":
+     calendarDay=now();calendarMonth=calendarDay.slice(0,7);render();
+     $('[data-action="select-calendar-day"][aria-current="date"]')?.focus({preventScroll:true});break;
    case "day-step":{
      calendarDay=daysAfter(calendarDay,Number(b.dataset.step));render();
      const next=$('[data-step="'+b.dataset.step+'"]');
@@ -865,7 +894,9 @@ document.addEventListener("submit",async event=>{
  if(form.hasAttribute("data-search")){search=text(data.query);render();return;}
  if(form.hasAttribute("data-settings")){
    if(data.from&&data.to&&data.from>data.to){notify("Конец периода раньше начала");return;}
-   await save({...db,settings:{...db.settings,...data}},"");return;
+   const mobileMonth=calendarMonth;
+   if(route==="month"&&data.month)calendarMonth="";
+   if(!await save({...db,settings:{...db.settings,...data}},""))calendarMonth=mobileMonth;return;
  }
  if(form.hasAttribute("data-minimum")){
    const minimums=Object.fromEntries(AREAS.map((a,i)=>[a,data["min"+i]===""?"":Math.max(0,Math.floor(num(data["min"+i])))]));

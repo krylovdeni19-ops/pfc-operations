@@ -307,6 +307,8 @@ dialog form, .sheet-inner { margin: 0; padding: 18px; }
 .calendar .calendar-slot { border-inline-start: 1px solid #eef0f7; }
 .calendar-day:hover { background: #eae5ff; }
 .print-grid { display: none; }
+.mobile-month, .mobile-agenda-title, .mobile-calendar-print, .calendar-agenda { display: none; }
+.month-day-mode .calendar-agenda { display: block; }
 .day-picker { max-width: 325px; display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: stretch; gap: 7px; margin-bottom: 10px; }
 .day-picker input { text-align: center; }
 .day-list { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
@@ -358,7 +360,7 @@ dialog form, .sheet-inner { margin: 0; padding: 18px; }
     flex-direction: column; gap: 2px; background: none; border: 0; border-radius: 12px; padding: 4px 2px;
     font-size: 10px; font-weight: 700; color: var(--muted);
   }
-  .mobile-tab:hover, .mobile-tab.is-active, .mobile-tab[data-current=true], .mobile-tab[aria-expanded=true] { background: var(--accent-soft); color: var(--accent-dark); }
+  .mobile-tab.is-active, .mobile-tab[data-current=true], .mobile-tab[aria-expanded=true] { background: var(--accent-soft); color: var(--accent-dark); }
   .mobile-tab .icon { width: 19px; height: 19px; }
   .staffing { grid-template-columns: 1fr; }
   .staffing-chart { padding: 13px; }
@@ -382,6 +384,39 @@ dialog form, .sheet-inner { margin: 0; padding: 18px; }
   .sections-dialog .navlink .icon { width: 18px; height: 18px; }
   .toast { bottom: calc(76px + var(--safe-bottom)); }
   .update-notice { bottom: calc(125px + var(--safe-bottom)); }
+}
+@media screen and (max-width: 760px) {
+  .month-page { display: flex; flex-direction: column; min-width: 0; gap: 12px; }
+  .month-page > .viewhead { margin: 0; }
+  .month-page > .viewhead h1 { font-size: clamp(24px, 6vw, 32px); margin: 0; }
+  .month-page > .viewhead p, .month-page > .viewhead .actions, .month-page .calendar-toolbar,
+  .month-page .month-grid, .month-page .day-picker { display: none; }
+  .mobile-month { display: block; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
+  .mobile-month-top { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; align-items: center; gap: 5px; }
+  .mobile-month-top h2 { margin: 0; text-align: center; text-transform: capitalize; font-size: clamp(15px,4vw,20px); }
+  .mobile-month-top .button { border-color: var(--line); background: #f5f6fb; }
+  .mobile-month-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; margin-top: 5px; }
+  .mobile-weekday { padding: 3px 0; text-align: center; color: var(--muted); font-size: 11px; font-weight: 650; }
+  .mobile-date {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0;
+    min-height: 44px; border: 1px solid transparent; border-radius: 9px; padding: 1px 0;
+    background: transparent; color: var(--ink); font-size: 14px; font-weight: 680; font-variant-numeric: tabular-nums;
+  }
+  .mobile-date small { color: var(--accent-dark); background: var(--accent-soft); padding-inline: 5px; border-radius: 5px; font-size: 10px; line-height: 14px; }
+  .mobile-date.mobile-weekend { background: #f5f6fb; }
+  .mobile-date[aria-current="date"] { border-color: var(--accent); color: var(--accent-dark); }
+  .mobile-date[aria-pressed="true"] { color: #fff; background: var(--accent); }
+  .mobile-date[aria-pressed="true"] small { color: var(--accent-dark); background: #fff; }
+  .mobile-month-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding-inline: 4px; color: var(--muted); font-size: 11px; }
+  .mobile-month-foot button { border-color: transparent; color: var(--accent-dark); }
+  .calendar-agenda { display: block; }
+  .mobile-agenda-title { display: block; font-size: 17px; margin: 0 0 7px; text-transform: capitalize; }
+  .month-page .calendar-legend { order: 2; margin: 0; }
+  .mobile-calendar-print { order: 3; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+}
+@media (hover: hover) {
+  .mobile-tab:hover { background: var(--accent-soft); color: var(--accent-dark); }
+  .mobile-date:not([aria-pressed="true"]):hover { background: var(--accent-soft); }
 }
 @media (max-width: 500px) {
   .panels { grid-template-columns: 1fr; }
